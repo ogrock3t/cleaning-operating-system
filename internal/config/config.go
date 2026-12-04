@@ -14,14 +14,15 @@ import (
 var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 type Config struct {
-	HTTPAddr      string
-	PublicURL     *url.URL
-	DatabaseURL   string
-	KafkaBrokers  []string
-	AdminLogin    string
-	AdminPassword string
-	DemoData      bool
-	DemoPassword  string
+	HTTPAddr         string
+	PublicURL        *url.URL
+	DatabaseURL      string
+	KafkaBrokers     []string
+	ReportsPerMinute int
+	AdminLogin       string
+	AdminPassword    string
+	DemoData         bool
+	DemoPassword     string
 }
 
 func Load() (Config, error) {
@@ -50,6 +51,10 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("CLEANOPS_KAFKA_BROKERS must contain host:port addresses")
 		}
 	}
+	reportsPerMinute, err := strconv.Atoi(env("CLEANOPS_REPORTS_PER_MINUTE", "60"))
+	if err != nil || reportsPerMinute < 1 || reportsPerMinute > 10000 {
+		return Config{}, fmt.Errorf("CLEANOPS_REPORTS_PER_MINUTE must be between 1 and 10000")
+	}
 
 	adminLogin := os.Getenv("CLEANOPS_ADMIN_LOGIN")
 	adminPassword := os.Getenv("CLEANOPS_ADMIN_PASSWORD")
@@ -73,7 +78,8 @@ func Load() (Config, error) {
 
 	return Config{
 		HTTPAddr: httpAddr, PublicURL: publicURL, DatabaseURL: databaseURL, KafkaBrokers: brokers,
-		AdminLogin: adminLogin, AdminPassword: adminPassword, DemoData: demoData, DemoPassword: demoPassword,
+		ReportsPerMinute: reportsPerMinute,
+		AdminLogin:       adminLogin, AdminPassword: adminPassword, DemoData: demoData, DemoPassword: demoPassword,
 	}, nil
 }
 

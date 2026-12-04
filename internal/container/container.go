@@ -14,11 +14,20 @@ import (
 
 	"github.com/ogrock3t/cleaning-operating-system/internal/config"
 	transport "github.com/ogrock3t/cleaning-operating-system/internal/http"
+	"github.com/ogrock3t/cleaning-operating-system/internal/http/middleware"
+	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/createreport"
+	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/openform"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/password"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres/transaction"
 	bootstraprepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/bootstrap"
+	locationrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/location"
+	outboxrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/outbox"
+	reportrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/report"
+	taskrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/task"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/bootstrap"
+	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/location/openqr"
+	reportcreate "github.com/ogrock3t/cleaning-operating-system/internal/usecase/report/create"
 )
 
 type App struct {
@@ -40,11 +49,18 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		return nil, fmt.Errorf("configure Kafka client: %w", err)
 	}
 
+	transactions := transaction.New(db)
+	locations := locationrepo.New(transactions)
+	openQR := openform.New(openqr.New(locations), logger)
+	createReport := createreport.New(reportcreate.New(
+		locations, reportrepo.New(transactions), taskrepo.New(transactions), outboxrepo.New(transactions), transactions, time.Now,
+	), logger)
+	limiter := middleware.NewReportLimiter(cfg.ReportsPerMinute, time.Now)
 	app := &App{
 		logger: logger,
 		server: &http.Server{
 			Addr:              cfg.HTTPAddr,
-			Handler:           transport.NewRouter(db.Ping),
+			Handler:           transport.NewRouter(db.Ping, openQR, createReport, limiter),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      15 * time.Second,
@@ -54,7 +70,6 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		kafka: kafka,
 	}
 
-	transactions := transaction.New(db)
 	repository := bootstraprepo.New(transactions)
 	if err := bootstrap.Run(ctx, repository, transactions, password.Hash, bootstrap.Options{
 		AdminLogin: cfg.AdminLogin, AdminPassword: cfg.AdminPassword,

@@ -695,10 +695,13 @@ type Report struct {
 	ProblemType ProblemType `json:"problem_type"`
 }
 
+// ReportComment defines model for ReportComment.
+type ReportComment = string
+
 // ReportInput defines model for ReportInput.
 type ReportInput struct {
-	Comment     *Comment     `json:"comment,omitempty"`
-	ProblemType *ProblemType `json:"problem_type,omitempty"`
+	Comment     *ReportComment `json:"comment,omitempty"`
+	ProblemType *ProblemType   `json:"problem_type,omitempty"`
 }
 
 // ReportPage defines model for ReportPage.

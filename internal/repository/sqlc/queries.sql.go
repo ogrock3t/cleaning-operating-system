@@ -11,6 +11,85 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createPublicReport = `-- name: CreatePublicReport :one
+INSERT INTO reports (
+    task_id, location_id, qr_code_id, problem_type, comment, idempotency_key, request_fingerprint, created_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, created_at
+`
+
+type CreatePublicReportParams struct {
+	TaskID             pgtype.UUID
+	LocationID         pgtype.UUID
+	QrCodeID           pgtype.UUID
+	ProblemType        string
+	Comment            pgtype.Text
+	IdempotencyKey     pgtype.UUID
+	RequestFingerprint []byte
+	CreatedAt          pgtype.Timestamptz
+}
+
+type CreatePublicReportRow struct {
+	ID        pgtype.UUID
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) CreatePublicReport(ctx context.Context, arg CreatePublicReportParams) (CreatePublicReportRow, error) {
+	row := q.db.QueryRow(ctx, createPublicReport,
+		arg.TaskID,
+		arg.LocationID,
+		arg.QrCodeID,
+		arg.ProblemType,
+		arg.Comment,
+		arg.IdempotencyKey,
+		arg.RequestFingerprint,
+		arg.CreatedAt,
+	)
+	var i CreatePublicReportRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const createTaskFromReport = `-- name: CreateTaskFromReport :one
+INSERT INTO tasks (
+    location_id, building_id, problem_type, priority, reaction_minutes, reaction_deadline, created_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, status, version
+`
+
+type CreateTaskFromReportParams struct {
+	LocationID       pgtype.UUID
+	BuildingID       pgtype.UUID
+	ProblemType      string
+	Priority         string
+	ReactionMinutes  int32
+	ReactionDeadline pgtype.Timestamptz
+	CreatedAt        pgtype.Timestamptz
+}
+
+type CreateTaskFromReportRow struct {
+	ID      pgtype.UUID
+	Status  string
+	Version int64
+}
+
+func (q *Queries) CreateTaskFromReport(ctx context.Context, arg CreateTaskFromReportParams) (CreateTaskFromReportRow, error) {
+	row := q.db.QueryRow(ctx, createTaskFromReport,
+		arg.LocationID,
+		arg.BuildingID,
+		arg.ProblemType,
+		arg.Priority,
+		arg.ReactionMinutes,
+		arg.ReactionDeadline,
+		arg.CreatedAt,
+	)
+	var i CreateTaskFromReportRow
+	err := row.Scan(&i.ID, &i.Status, &i.Version)
+	return i, err
+}
+
 const ensureAdministrator = `-- name: EnsureAdministrator :exec
 INSERT INTO users (login, name, role, password_hash)
 VALUES ($1, 'Администратор CleanOps', 'ADMIN', $2)
@@ -140,6 +219,62 @@ func (q *Queries) EnsureDemoWorker(ctx context.Context, arg EnsureDemoWorkerPara
 	return err
 }
 
+const findCurrentQR = `-- name: FindCurrentQR :one
+SELECT qr_codes.id, qr_codes.location_id, qr_codes.token, qr_codes.created_at, qr_codes.revoked_at, locations.id, locations.building_id, locations.floor, locations.room, buildings.name AS building_name
+FROM qr_codes
+JOIN locations ON locations.id = qr_codes.location_id
+JOIN buildings ON buildings.id = locations.building_id
+WHERE qr_codes.token = $1 AND qr_codes.revoked_at IS NULL
+`
+
+type FindCurrentQRRow struct {
+	QrCode       QrCode
+	Location     Location
+	BuildingName string
+}
+
+func (q *Queries) FindCurrentQR(ctx context.Context, token string) (FindCurrentQRRow, error) {
+	row := q.db.QueryRow(ctx, findCurrentQR, token)
+	var i FindCurrentQRRow
+	err := row.Scan(
+		&i.QrCode.ID,
+		&i.QrCode.LocationID,
+		&i.QrCode.Token,
+		&i.QrCode.CreatedAt,
+		&i.QrCode.RevokedAt,
+		&i.Location.ID,
+		&i.Location.BuildingID,
+		&i.Location.Floor,
+		&i.Location.Room,
+		&i.BuildingName,
+	)
+	return i, err
+}
+
+const findReportByKey = `-- name: FindReportByKey :one
+SELECT id, created_at, request_fingerprint
+FROM reports
+WHERE qr_code_id = $1 AND idempotency_key = $2
+`
+
+type FindReportByKeyParams struct {
+	QrCodeID       pgtype.UUID
+	IdempotencyKey pgtype.UUID
+}
+
+type FindReportByKeyRow struct {
+	ID                 pgtype.UUID
+	CreatedAt          pgtype.Timestamptz
+	RequestFingerprint []byte
+}
+
+func (q *Queries) FindReportByKey(ctx context.Context, arg FindReportByKeyParams) (FindReportByKeyRow, error) {
+	row := q.db.QueryRow(ctx, findReportByKey, arg.QrCodeID, arg.IdempotencyKey)
+	var i FindReportByKeyRow
+	err := row.Scan(&i.ID, &i.CreatedAt, &i.RequestFingerprint)
+	return i, err
+}
+
 const getBootstrapAccount = `-- name: GetBootstrapAccount :one
 SELECT role, active FROM users WHERE login = $1
 `
@@ -154,4 +289,160 @@ func (q *Queries) GetBootstrapAccount(ctx context.Context, login string) (GetBoo
 	var i GetBootstrapAccountRow
 	err := row.Scan(&i.Role, &i.Active)
 	return i, err
+}
+
+const getPublicBuildingHours = `-- name: GetPublicBuildingHours :many
+SELECT buildings.time_zone, weekday, opens_minute, closes_minute
+FROM buildings
+JOIN building_hours ON building_hours.building_id = buildings.id
+WHERE buildings.id = $1
+ORDER BY weekday, opens_minute
+`
+
+type GetPublicBuildingHoursRow struct {
+	TimeZone     string
+	Weekday      int16
+	OpensMinute  int16
+	ClosesMinute int16
+}
+
+func (q *Queries) GetPublicBuildingHours(ctx context.Context, id pgtype.UUID) ([]GetPublicBuildingHoursRow, error) {
+	rows, err := q.db.Query(ctx, getPublicBuildingHours, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetPublicBuildingHoursRow
+	for rows.Next() {
+		var i GetPublicBuildingHoursRow
+		if err := rows.Scan(
+			&i.TimeZone,
+			&i.Weekday,
+			&i.OpensMinute,
+			&i.ClosesMinute,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
+INSERT INTO outbox_events (event_id, topic, entity_id, envelope, created_at)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertOutboxEventParams struct {
+	EventID   pgtype.UUID
+	Topic     string
+	EntityID  pgtype.UUID
+	Envelope  []byte
+	CreatedAt pgtype.Timestamptz
+}
+
+func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error {
+	_, err := q.db.Exec(ctx, insertOutboxEvent,
+		arg.EventID,
+		arg.Topic,
+		arg.EntityID,
+		arg.Envelope,
+		arg.CreatedAt,
+	)
+	return err
+}
+
+const lockActiveTaskByLocationAndType = `-- name: LockActiveTaskByLocationAndType :one
+SELECT id, status, version
+FROM tasks
+WHERE location_id = $1 AND problem_type = $2
+  AND status IN ('CREATED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')
+FOR UPDATE
+`
+
+type LockActiveTaskByLocationAndTypeParams struct {
+	LocationID  pgtype.UUID
+	ProblemType string
+}
+
+type LockActiveTaskByLocationAndTypeRow struct {
+	ID      pgtype.UUID
+	Status  string
+	Version int64
+}
+
+func (q *Queries) LockActiveTaskByLocationAndType(ctx context.Context, arg LockActiveTaskByLocationAndTypeParams) (LockActiveTaskByLocationAndTypeRow, error) {
+	row := q.db.QueryRow(ctx, lockActiveTaskByLocationAndType, arg.LocationID, arg.ProblemType)
+	var i LockActiveTaskByLocationAndTypeRow
+	err := row.Scan(&i.ID, &i.Status, &i.Version)
+	return i, err
+}
+
+const lockCurrentQR = `-- name: LockCurrentQR :one
+SELECT qr_codes.id, qr_codes.location_id, qr_codes.token, qr_codes.created_at, qr_codes.revoked_at, locations.id, locations.building_id, locations.floor, locations.room, buildings.name AS building_name
+FROM qr_codes
+JOIN locations ON locations.id = qr_codes.location_id
+JOIN buildings ON buildings.id = locations.building_id
+WHERE qr_codes.token = $1 AND qr_codes.revoked_at IS NULL
+FOR UPDATE OF qr_codes
+`
+
+type LockCurrentQRRow struct {
+	QrCode       QrCode
+	Location     Location
+	BuildingName string
+}
+
+func (q *Queries) LockCurrentQR(ctx context.Context, token string) (LockCurrentQRRow, error) {
+	row := q.db.QueryRow(ctx, lockCurrentQR, token)
+	var i LockCurrentQRRow
+	err := row.Scan(
+		&i.QrCode.ID,
+		&i.QrCode.LocationID,
+		&i.QrCode.Token,
+		&i.QrCode.CreatedAt,
+		&i.QrCode.RevokedAt,
+		&i.Location.ID,
+		&i.Location.BuildingID,
+		&i.Location.Floor,
+		&i.Location.Room,
+		&i.BuildingName,
+	)
+	return i, err
+}
+
+const recordPublicReport = `-- name: RecordPublicReport :exec
+INSERT INTO task_events (
+    task_id, kind, occurred_at, task_version, actor_type, old_status, new_status, details
+)
+VALUES (
+    $1, $2, $3, $4, 'PUBLIC',
+    $5, $6, jsonb_build_object('report_id', $7::uuid)
+)
+`
+
+type RecordPublicReportParams struct {
+	TaskID      pgtype.UUID
+	Kind        string
+	OccurredAt  pgtype.Timestamptz
+	TaskVersion int64
+	OldStatus   pgtype.Text
+	NewStatus   string
+	ReportID    pgtype.UUID
+}
+
+func (q *Queries) RecordPublicReport(ctx context.Context, arg RecordPublicReportParams) error {
+	_, err := q.db.Exec(ctx, recordPublicReport,
+		arg.TaskID,
+		arg.Kind,
+		arg.OccurredAt,
+		arg.TaskVersion,
+		arg.OldStatus,
+		arg.NewStatus,
+		arg.ReportID,
+	)
+	return err
 }
