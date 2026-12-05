@@ -138,6 +138,7 @@ paths:
       tags: [Worker]
       security: [{ sessionCookie: [], csrfToken: [] }]
       summary: Начать или завершить смену
+      description: В локальном деморежиме сотрудник может начать смену без идентификатора. Для завершения всегда нужен идентификатор активной смены.
       requestBody:
         required: true
         content:
@@ -472,6 +473,55 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /api/v1/admin/dashboard:
+    get:
+      operationId: getAdminDashboard
+      tags: [Admin]
+      summary: Получить сводку и список заявок для панели
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [all, active, overdue, new, working, completed], default: all }
+        - name: period
+          in: query
+          schema: { type: string, enum: [today, week, all], default: today }
+          description: Сегодня или последние семь календарных дней по Москве либо все данные.
+        - name: location
+          in: query
+          schema: { type: string, maxLength: 120 }
+          description: Поиск по номеру заявки, корпусу, помещению и этажу.
+        - $ref: '#/components/parameters/BuildingFilter'
+        - name: problem_type
+          in: query
+          schema: { $ref: '#/components/schemas/ProblemType' }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [newest, oldest], default: newest }
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Сводка за период и до 10 заявок на странице.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/AdminDashboard' } }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /api/v1/admin/overview:
+    get:
+      operationId: getAdminOverview
+      tags: [Admin]
+      summary: Получить списки сотрудников, помещений и статистику
+      parameters:
+        - name: days
+          in: query
+          description: Число календарных дней по Москве, включая текущий.
+          schema: { type: integer, enum: [7, 30], default: 7 }
+      responses:
+        '200':
+          description: Списки для панели администратора и статистика по заявкам за период.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/AdminOverview' } }
+        default: { $ref: '#/components/responses/Problem' }
+
   /api/v1/admin/tasks:
     get:
       operationId: listTasks
@@ -743,7 +793,7 @@ components:
     AttentionReason: { type: string, enum: [CANDIDATES_EXHAUSTED, WORKER_ISSUE, SHIFT_ENDED_WITH_TASK] }
     Reason: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
     Name: { type: string, minLength: 1, maxLength: 120, pattern: '\S' }
-    Login: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{2,63}$' }
+    Login: { type: string, minLength: 3, maxLength: 64, pattern: '^[a-z0-9][a-z0-9._-]+(@[a-z0-9][a-z0-9.-]*\.[a-z0-9]+)?$' }
     Password: { type: string, minLength: 12, maxLength: 128, writeOnly: true }
     Comment: { type: string, maxLength: 500 }
     ReportComment: { type: string, maxLength: 200 }
@@ -965,10 +1015,12 @@ components:
     ShiftAction:
       type: object
       additionalProperties: false
-      required: [action, shift_id]
+      required: [action]
       properties:
         action: { type: string, enum: [START, END] }
         shift_id: { $ref: '#/components/schemas/Uuid' }
+      if: { properties: { action: { const: END } } }
+      then: { required: [shift_id] }
     AvailabilityInput:
       type: object
       additionalProperties: false
@@ -979,13 +1031,25 @@ components:
     WorkerShift:
       type: object
       additionalProperties: false
-      required: [building_id, shift, available, server_time]
+      required: [building_id, shift, available, can_start, server_time]
       properties:
         building_id: { $ref: '#/components/schemas/Uuid' }
         shift:
           anyOf: [{ $ref: '#/components/schemas/Shift' }, { type: 'null' }]
         available: { type: boolean }
+        can_start: { type: boolean }
         server_time: { $ref: '#/components/schemas/Timestamp' }
+        demo_queue:
+          type: array
+          description: Ожидающие демозадачи своего корпуса на локальном стенде.
+          items:
+            type: object
+            additionalProperties: false
+            required: [number, room, problem_type]
+            properties:
+              number: { type: integer, minimum: 1 }
+              room: { $ref: '#/components/schemas/RoomLabel' }
+              problem_type: { $ref: '#/components/schemas/ProblemType' }
 
     Assignment:
       type: object
@@ -1047,6 +1111,106 @@ components:
         task_status: { $ref: '#/components/schemas/TaskStatus' }
         task_version: { $ref: '#/components/schemas/Version' }
 
+    AdminDashboard:
+      type: object
+      additionalProperties: false
+      required: [counts, items, next_offset, matched]
+      properties:
+        counts:
+          type: object
+          additionalProperties: false
+          required: [total, new, working, completed, active, overdue]
+          properties:
+            total: { $ref: '#/components/schemas/Count' }
+            new: { $ref: '#/components/schemas/Count' }
+            working: { $ref: '#/components/schemas/Count' }
+            completed: { $ref: '#/components/schemas/Count' }
+            active: { $ref: '#/components/schemas/Count' }
+            overdue: { $ref: '#/components/schemas/Count' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/DashboardTask' }
+        next_offset: { $ref: '#/components/schemas/NextOffset' }
+        matched: { $ref: '#/components/schemas/Count' }
+    AdminOverview:
+      type: object
+      additionalProperties: false
+      required: [buildings, staff, rooms, statistics]
+      properties:
+        buildings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              name: { type: string }
+        staff:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, building_id, on_shift, tasks]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              name: { type: string }
+              building_id: { $ref: '#/components/schemas/Uuid' }
+              on_shift: { type: boolean }
+              tasks: { $ref: '#/components/schemas/Count' }
+        rooms:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, building_id, floor, room, qr_token]
+            properties:
+              id: { $ref: '#/components/schemas/Uuid' }
+              building_id: { $ref: '#/components/schemas/Uuid' }
+              floor: { type: string }
+              room: { type: string }
+              qr_token: { type: [string, 'null'] }
+        statistics:
+          type: object
+          additionalProperties: false
+          required: [total, completed, days, problems]
+          properties:
+            total: { $ref: '#/components/schemas/Count' }
+            completed: { $ref: '#/components/schemas/Count' }
+            days:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [date, count]
+                properties:
+                  date: { type: string, format: date }
+                  count: { $ref: '#/components/schemas/Count' }
+            problems:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [type, count]
+                properties:
+                  type: { $ref: '#/components/schemas/ProblemType' }
+                  count: { $ref: '#/components/schemas/Count' }
+    DashboardTask:
+      type: object
+      additionalProperties: false
+      required: [number, building, floor, room, problem_type, priority, status, created_at, comment, report_count, worker_name]
+      properties:
+        number: { type: integer, minimum: 1 }
+        building: { type: string }
+        floor: { type: string }
+        room: { type: string }
+        problem_type: { $ref: '#/components/schemas/ProblemType' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        comment: { anyOf: [{ $ref: '#/components/schemas/Comment' }, { type: 'null' }] }
+        report_count: { $ref: '#/components/schemas/Count' }
+        worker_name: { type: [string, 'null'] }
     Task:
       type: object
       additionalProperties: false

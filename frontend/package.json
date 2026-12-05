@@ -1,0 +1,14 @@
+{
+  "name": "cleanops-web",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/qr.jsx src/staff.jsx --bundle --minify --jsx=automatic --target=es2020 --outdir=dist"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

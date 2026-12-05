@@ -35,7 +35,7 @@ func (l *ReportLimiter) Wrap(next http.Handler) http.Handler {
 			w.Header().Set("Retry-After", strconv.Itoa(retry))
 			domainerror.Write(w, r, domainerror.Problem{
 				Status: http.StatusTooManyRequests, Code: "RATE_LIMITED",
-				Message: fmt.Sprintf("Слишком много отправок. Подождите %d сек. и попробуйте ещё раз.", retry),
+				Message: fmt.Sprintf("Слишком много запросов. Подождите %d сек. и попробуйте ещё раз.", retry),
 			})
 			return
 		}

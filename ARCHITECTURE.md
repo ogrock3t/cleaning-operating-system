@@ -62,7 +62,7 @@ internal/
 │   ├── stats/
 │   ├── domainerror/         # единый маппинг ошибок в HTTP-ответы
 │   ├── middleware/          # сессия, роли, CSRF, лимиты запросов и request ID
-│   └── web/                 # кабинеты, HTML-шаблоны и статические файлы
+│   └── web/                 # HTML-страница QR-формы, обработка ошибок и статические файлы
 ├── repository/
 │   ├── task/                # хранение задач, назначений и журнала действий
 │   │   ├── repo.go
@@ -92,6 +92,7 @@ internal/
 │   └── scheduler/           # проверка смен, тайм-аутов, сроков и очередей
 └── generated/               # код, сгенерированный из contracts/openapi.yaml
 migrations/                  # SQL-миграции golang-migrate (.up.sql и .down.sql)
+frontend/                    # React-компоненты QR-формы и сборка JavaScript
 ```
 
 Дерево показывает основные пакеты. Для остальных операций из OpenAPI применяется то же правило. Например, в `internal/http/building` отдельные пакеты `list`, `create` и `replace` соответствуют чтению списка, созданию и обновлению корпуса.

@@ -6,28 +6,38 @@ import (
 )
 
 type problemOption struct {
-	Value report.ProblemType
-	Label string
+	Value report.ProblemType `json:"value"`
+	Label string             `json:"label"`
 }
 
 type page struct {
-	Title, Message        string
-	Room, Building, Floor string
-	Action, Key           string
-	MaxComment            int
-	Problems              []problemOption
+	Title, Message string
+	Form           *formProps
+}
+
+type formProps struct {
+	Room       string          `json:"room"`
+	Building   string          `json:"building"`
+	Floor      string          `json:"floor"`
+	Action     string          `json:"action"`
+	Key        string          `json:"key"`
+	MaxComment int             `json:"maxComment"`
+	Problems   []problemOption `json:"problems"`
 }
 
 func formPage(room model.QRLocation, token, key string) page {
 	return page{
-		Title: "Заявка на уборку", Room: room.Room, Building: room.BuildingName,
-		Floor: room.Floor, Action: "/api/v1/public/qr/" + token + "/reports",
-		Key: key, MaxComment: report.MaxCommentLength,
-		Problems: []problemOption{
-			{report.MissingSupplies, "Нет бумаги"},
-			{report.FullBin, "Переполнена урна"},
-			{report.WetFloor, "Мокрый пол"},
-			{report.Other, "Другое"},
+		Title: "Заявка на уборку",
+		Form: &formProps{
+			Room: room.Room, Building: room.BuildingName, Floor: room.Floor,
+			Action: "/api/v1/public/qr/" + token + "/reports",
+			Key:    key, MaxComment: report.MaxCommentLength,
+			Problems: []problemOption{
+				{report.MissingSupplies, "Нет бумаги"},
+				{report.FullBin, "Переполнена урна"},
+				{report.WetFloor, "Мокрый пол"},
+				{report.Other, "Другое"},
+			},
 		},
 	}
 }

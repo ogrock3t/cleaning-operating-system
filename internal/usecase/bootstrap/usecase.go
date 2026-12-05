@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/ogrock3t/cleaning-operating-system/internal/domain/account"
 )
 
 type Options struct {
@@ -48,7 +50,7 @@ func Run(ctx context.Context, repo Repository, transactions Transactions, hash f
 			}
 		}
 		if options.DemoData {
-			if err := repo.EnsureDemo(ctx, demoHash, start, end); err != nil {
+			if err := repo.EnsureDemo(ctx, demoHash, options.DemoPassword == account.DemoCleanerPassword, start, end); err != nil {
 				return err
 			}
 		}

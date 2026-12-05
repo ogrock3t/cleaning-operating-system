@@ -5,13 +5,12 @@ import (
 	"net"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-)
 
-var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
+	"github.com/ogrock3t/cleaning-operating-system/internal/domain/account"
+)
 
 type Config struct {
 	HTTPAddr         string
@@ -21,6 +20,7 @@ type Config struct {
 	ReportsPerMinute int
 	AdminLogin       string
 	AdminPassword    string
+	LocalDemo        bool
 	DemoData         bool
 	DemoPassword     string
 }
@@ -56,30 +56,34 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CLEANOPS_REPORTS_PER_MINUTE must be between 1 and 10000")
 	}
 
-	adminLogin := os.Getenv("CLEANOPS_ADMIN_LOGIN")
-	adminPassword := os.Getenv("CLEANOPS_ADMIN_PASSWORD")
-	if adminLogin != "" || adminPassword != "" {
-		if !loginPattern.MatchString(adminLogin) {
-			return Config{}, fmt.Errorf("CLEANOPS_ADMIN_LOGIN must be a valid lowercase login")
-		}
-		if !validPassword(adminPassword) {
-			return Config{}, fmt.Errorf("CLEANOPS_ADMIN_PASSWORD must contain 12 to 128 characters")
-		}
-	}
-
 	demoData, err := strconv.ParseBool(env("CLEANOPS_DEMO_DATA", "false"))
 	if err != nil {
 		return Config{}, fmt.Errorf("CLEANOPS_DEMO_DATA must be a boolean")
 	}
+	host := publicURL.Hostname()
+	localDemo := demoData && (host == "localhost" || net.ParseIP(host).IsLoopback())
+
+	adminLogin := os.Getenv("CLEANOPS_ADMIN_LOGIN")
+	adminPassword := os.Getenv("CLEANOPS_ADMIN_PASSWORD")
+	if adminLogin != "" || adminPassword != "" {
+		if !account.ValidLogin(adminLogin) {
+			return Config{}, fmt.Errorf("CLEANOPS_ADMIN_LOGIN must be a valid lowercase login or email")
+		}
+		shortDemoPassword := localDemo && adminLogin == account.DemoAdminLogin && adminPassword == account.DemoAdminPassword
+		if !shortDemoPassword && !validPassword(adminPassword) {
+			return Config{}, fmt.Errorf("CLEANOPS_ADMIN_PASSWORD must contain 12 to 128 characters")
+		}
+	}
+
 	demoPassword := os.Getenv("CLEANOPS_DEMO_PASSWORD")
-	if demoData && !validPassword(demoPassword) {
+	if demoData && !(localDemo && demoPassword == account.DemoCleanerPassword) && !validPassword(demoPassword) {
 		return Config{}, fmt.Errorf("CLEANOPS_DEMO_PASSWORD must contain 12 to 128 characters")
 	}
 
 	return Config{
 		HTTPAddr: httpAddr, PublicURL: publicURL, DatabaseURL: databaseURL, KafkaBrokers: brokers,
 		ReportsPerMinute: reportsPerMinute,
-		AdminLogin:       adminLogin, AdminPassword: adminPassword, DemoData: demoData, DemoPassword: demoPassword,
+		AdminLogin:       adminLogin, AdminPassword: adminPassword, LocalDemo: localDemo, DemoData: demoData, DemoPassword: demoPassword,
 	}, nil
 }
 

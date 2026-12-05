@@ -6,42 +6,14 @@
   <meta name="color-scheme" content="light">
   <title>{{.Title}} | CleanOps</title>
   <link rel="stylesheet" href="/assets/qr.css">
-  {{if .Room}}<script src="/assets/qr.js" defer></script>{{end}}
+  {{if .Form}}<script src="/assets/qr.js" defer></script>{{end}}
 </head>
 <body>
   <main class="sheet">
-    <header class="masthead"><span class="wordmark">CleanOps</span></header>
-    {{if .Room}}
-    <section class="room" aria-label="Адрес помещения">
-      <div>
-        <span class="room-label">Помещение</span>
-        <strong class="room-number">{{.Room}}</strong>
-      </div>
-      <dl class="room-address">
-        <div><dt>Корпус</dt><dd>{{.Building}}</dd></div>
-        <div><dt>Этаж</dt><dd>{{.Floor}}</dd></div>
-      </dl>
-    </section>
-    <div class="content">
-      <form method="post" action="{{.Action}}" data-key="{{.Key}}">
-        <h1>Заявка на уборку</h1>
-        <fieldset class="fields">
-          <label for="problem">Тип проблемы <span>Необязательно</span></label>
-          <select id="problem" name="problem_type">
-            <option value="">Выберите тип проблемы</option>
-            {{range .Problems}}<option value="{{.Value}}">{{.Label}}</option>{{end}}
-          </select>
-          <label for="comment">Комментарий <span>Необязательно</span></label>
-          <textarea id="comment" name="comment" rows="2" data-max-length="{{.MaxComment}}" aria-describedby="comment-limit" placeholder="Например, разлили воду у входа"></textarea>
-          <p id="comment-limit" class="field-error" role="status" aria-atomic="true"></p>
-        </fieldset>
-        <button type="submit" disabled>Отправить заявку</button>
-        <p class="feedback" role="status" aria-live="polite"></p>
-        <noscript><p>Для отправки заявки включите JavaScript в браузере.</p></noscript>
-      </form>
-
-      <h1 class="confirmation" tabindex="-1" hidden>Заявка зарегистрирована</h1>
-    </div>
+    <header class="masthead"><span class="wordmark"><span class="brand-mark" aria-hidden="true"><i></i></span>CleanOps</span></header>
+    {{if .Form}}
+    <div id="qr-root" data-props="{{json .Form}}"></div>
+    <noscript><p class="content">Для отправки заявки включите JavaScript в браузере.</p></noscript>
     {{else}}
     <section class="content error">
       <h1>{{.Title}}</h1>

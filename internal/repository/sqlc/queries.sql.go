@@ -291,6 +291,17 @@ func (q *Queries) GetBootstrapAccount(ctx context.Context, login string) (GetBoo
 	return i, err
 }
 
+const getDemoQR = `-- name: GetDemoQR :one
+SELECT token FROM qr_codes WHERE location_id = $1 AND revoked_at IS NULL
+`
+
+func (q *Queries) GetDemoQR(ctx context.Context, locationID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getDemoQR, locationID)
+	var token string
+	err := row.Scan(&token)
+	return token, err
+}
+
 const getPublicBuildingHours = `-- name: GetPublicBuildingHours :many
 SELECT buildings.time_zone, weekday, opens_minute, closes_minute
 FROM buildings

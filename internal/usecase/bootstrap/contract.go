@@ -7,7 +7,7 @@ import (
 
 type Repository interface {
 	EnsureAdministrator(ctx context.Context, login, passwordHash string) error
-	EnsureDemo(ctx context.Context, passwordHash string, startsAt, endsAt time.Time) error
+	EnsureDemo(ctx context.Context, passwordHash string, cleanerOnly bool, startsAt, endsAt time.Time) error
 }
 
 type Transactions interface {

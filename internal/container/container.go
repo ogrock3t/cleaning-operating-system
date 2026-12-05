@@ -7,70 +7,121 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/ogrock3t/cleaning-operating-system/internal/config"
+	"github.com/ogrock3t/cleaning-operating-system/internal/domain/account"
 	transport "github.com/ogrock3t/cleaning-operating-system/internal/http"
+	adminhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/admin"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/middleware"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/createreport"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/openform"
+	sessionhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/session"
+	"github.com/ogrock3t/cleaning-operating-system/internal/http/web"
+	workerhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/worker"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/password"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres/transaction"
 	bootstraprepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/bootstrap"
+	dashboardrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/dashboard"
 	locationrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/location"
 	outboxrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/outbox"
 	reportrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/report"
+	sessionrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/session"
 	taskrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/task"
+	workerrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/worker"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/bootstrap"
+	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/dashboard"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/location/openqr"
 	reportcreate "github.com/ogrock3t/cleaning-operating-system/internal/usecase/report/create"
+	sessionusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/session"
+	workerusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/worker"
+	"github.com/ogrock3t/cleaning-operating-system/internal/worker"
 )
 
 type App struct {
-	logger *slog.Logger
-	server *http.Server
-	db     *pgxpool.Pool
-	kafka  *kgo.Client
+	logger   *slog.Logger
+	server   *http.Server
+	db       *pgxpool.Pool
+	kafka    *kgo.Client
+	consumer *kgo.Client
+	jobs     *worker.Jobs
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, error) {
+	qrScript, err := web.LoadQRScript()
+	if err != nil {
+		return nil, err
+	}
+	staffAssets, err := web.LoadStaffAssets()
+	if err != nil {
+		return nil, err
+	}
 	db, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}
 
-	kafka, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...))
+	kafka, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...), kgo.RecordDeliveryTimeout(6*time.Second), kgo.ProduceRequestTimeout(4*time.Second))
 	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("configure Kafka client: %w", err)
 	}
 
+	consumer, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...),
+		kgo.ConsumerGroup(workerusecase.DispatchConsumer), kgo.ConsumeTopics("cleanops.tasks.v1", "cleanops.workers.v1"),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()), kgo.DisableAutoCommit(), kgo.BlockRebalanceOnPoll())
+	if err != nil {
+		kafka.Close()
+		db.Close()
+		return nil, fmt.Errorf("configure Kafka consumer: %w", err)
+	}
 	transactions := transaction.New(db)
 	locations := locationrepo.New(transactions)
 	openQR := openform.New(openqr.New(locations), logger)
-	createReport := createreport.New(reportcreate.New(
-		locations, reportrepo.New(transactions), taskrepo.New(transactions), outboxrepo.New(transactions), transactions, time.Now,
-	), logger)
+	outbox := outboxrepo.New(transactions)
+	reports := reportcreate.New(locations, reportrepo.New(transactions), taskrepo.New(transactions), outbox, transactions, time.Now)
+	createReport := createreport.New(reports, logger)
+	demoEnabled := cfg.LocalDemo && cfg.DemoPassword == account.DemoCleanerPassword
+	workerService := workerusecase.New(workerrepo.New(transactions), outbox, locations, transactions, time.Now, demoEnabled)
+	sessions := sessionhttp.New(sessionusecase.New(sessionrepo.New(transactions), password.Verify, time.Now), cfg.PublicURL)
+	workers := workerhttp.New(workerService)
+	dash, err := dashboard.New(dashboardrepo.New(transactions), time.Now)
+	if err != nil {
+		consumer.Close()
+		kafka.Close()
+		db.Close()
+		return nil, fmt.Errorf("configure administrator dashboard: %w", err)
+	}
+	repository := bootstraprepo.New(transactions)
+	var demoQR http.HandlerFunc
+	var refillDemo func(context.Context) error
+	if demoEnabled {
+		refillDemo = func(ctx context.Context) error { return bootstrap.RefillDemoTasks(ctx, repository, reports) }
+	}
+	if cfg.LocalDemo {
+		demoQR = openQR.Demo(repository.DemoQR)
+	}
 	limiter := middleware.NewReportLimiter(cfg.ReportsPerMinute, time.Now)
 	app := &App{
 		logger: logger,
 		server: &http.Server{
 			Addr:              cfg.HTTPAddr,
-			Handler:           transport.NewRouter(db.Ping, openQR, createReport, limiter),
+			Handler:           transport.NewRouter(db.Ping, openQR, createReport, qrScript, limiter, staffAssets, sessions, workers, adminhttp.Dashboard(dash), adminhttp.Overview(dash), demoQR),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      15 * time.Second,
 			IdleTimeout:       60 * time.Second,
 		},
 		db:    db,
-		kafka: kafka,
+		kafka: kafka, consumer: consumer,
+		jobs: worker.New(transactions, outbox, kafka, consumer, workerService, refillDemo, logger),
 	}
 
-	repository := bootstraprepo.New(transactions)
 	if err := bootstrap.Run(ctx, repository, transactions, password.Hash, bootstrap.Options{
 		AdminLogin: cfg.AdminLogin, AdminPassword: cfg.AdminPassword,
 		DemoData: cfg.DemoData, DemoPassword: cfg.DemoPassword,
@@ -79,6 +130,12 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		return nil, fmt.Errorf("bootstrap database: %w", err)
 	}
 
+	if refillDemo != nil {
+		if err := refillDemo(ctx); err != nil {
+			app.Close()
+			return nil, err
+		}
+	}
 	return app, nil
 }
 
@@ -88,6 +145,15 @@ func (a *App) Run(ctx context.Context) error {
 		return fmt.Errorf("listen for HTTP: %w", err)
 	}
 	a.logger.Info("HTTP server listening", "address", listener.Addr().String())
+	ctx, stopJobs := context.WithCancel(ctx)
+	var jobs sync.WaitGroup
+	for _, run := range []func(context.Context){a.jobs.Relay, a.jobs.Consume, a.jobs.Schedule} {
+		jobs.Go(func() { run(ctx) })
+	}
+	defer func() {
+		stopJobs()
+		jobs.Wait()
+	}()
 
 	result := make(chan error, 1)
 	go func() { result <- a.server.Serve(listener) }()
@@ -110,6 +176,7 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) Close() {
+	a.consumer.Close()
 	a.kafka.Close()
 	a.db.Close()
 }

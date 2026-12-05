@@ -1,0 +1,80 @@
+:global(*) { box-sizing: border-box; }
+:global(body) {
+  margin: 0;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+}
+:global(#staff-root) {
+  --ink: #131b27;
+  --muted: #526073;
+  --border: #dfe4ea;
+  --panel: #fff;
+  --canvas: #f7f8fa;
+  --accent: #187644;
+  --accent-dark: #105b33;
+  --accent-soft: #e5f2e9;
+  min-height: 100vh;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.header { background: var(--panel); border-bottom: 1px solid var(--border); }
+.header > div { max-width: 62rem; margin-inline: auto; padding: .8rem 1rem; }
+.login, .cabinet { margin: 1.6rem auto; padding-inline: 1rem; }
+.login { max-width: 29rem; }
+.cabinet { max-width: 62rem; }
+.loginForm, .shift, .assignment, .inbox {
+  padding: clamp(1.05rem,3vw,1.6rem);
+  border: 1px solid var(--border);
+  border-radius: .65rem;
+  background: var(--panel);
+}
+.login h1, .intro h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.2rem); line-height: 1.15; letter-spacing: -.025em; }
+.loginForm { display: grid; gap: .55rem; margin-top: 1rem; }
+.loginForm input {
+  width: 100%; min-height: 3rem; margin-bottom: .35rem; padding: .6rem .7rem;
+  color: inherit; background: var(--panel); border: 1px solid #82938a; border-radius: .4rem; font: inherit;
+}
+.loginForm label, .taskDetails dt { font-weight: 650; }
+.intro { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: .75rem; margin-bottom: 1.1rem; }
+.intro p, .shift p, .assignment p, .inbox p { margin: .35rem 0 0; color: var(--muted); }
+.loginForm input:focus-visible, .primary:focus-visible, .secondary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.primary, .secondary {
+  min-height: 2.85rem; padding: .55rem .85rem; border-radius: .45rem;
+  font: inherit; font-weight: 650; cursor: pointer;
+}
+.primary { background: var(--accent); color: white; border: 1px solid var(--accent); }
+.primary:hover:enabled { background: var(--accent-dark); border-color: var(--accent-dark); }
+.secondary { background: var(--panel); color: var(--ink); border: 1px solid #82938a; }
+.secondary:hover:enabled { background: var(--accent-soft); border-color: var(--accent); }
+.primary:disabled, .secondary:disabled { opacity: .6; cursor: default; }
+.loginForm .primary { margin-top: .4rem; }
+.shift, .assignment, .inbox { margin-bottom: .9rem; }
+.shift { background: #f3f8f4; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: .75rem; }
+.shift h2, .assignment h2, .inbox h2 { margin: 0; font-size: 1.15rem; line-height: 1.3; }
+.actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.assignment { padding: 0; overflow: hidden; }
+.assignment > :not(.address) { margin-inline: clamp(1.05rem,3vw,1.6rem); }
+.assignment > h2, .taskHeading { margin-top: 1rem; }
+.assignment > p:last-child { margin-bottom: 1.1rem; }
+.taskHeading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; margin-bottom: .8rem; }
+.taskHeading span { color: var(--muted); }
+.address { display: grid; color: var(--accent-dark); background: var(--accent-soft); padding: .9rem clamp(1.05rem,3vw,1.6rem); }
+.address strong { font-size: 2rem; line-height: 1.15; }
+.address span { color: var(--accent-dark); }
+.taskDetails { display: grid; gap: .5rem; margin-block: 1rem; }
+.taskDetails div { display: grid; grid-template-columns: minmax(6.7rem, .35fr) minmax(0, 1fr); gap: .5rem; }
+.taskDetails dd { margin: 0; white-space: pre-wrap; }
+.assignment .primary { display: block; margin-top: .8rem; margin-bottom: 1.1rem; }
+.assignment .timer { font-variant-numeric: tabular-nums; }
+.inbox ul { margin: .6rem 0 0; padding: 0; list-style: none; }
+.inbox li { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: .5rem; padding-block: .6rem; border-top: 1px solid var(--border); }
+.inbox time { display: block; color: var(--muted); font-size: .9rem; }
+.error { color: #982334; }
+.feedback { color: var(--accent-dark); }
+.error:empty, .feedback:empty { display: none; }
+
+@media (max-width: 38rem) {
+  .login, .cabinet { margin-top: 1.15rem; }
+  .actions, .actions button { width: 100%; }
+  .assignment .primary { width: calc(100% - 2 * clamp(1.05rem,3vw,1.6rem)); }
+}

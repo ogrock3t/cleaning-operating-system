@@ -85,3 +85,14 @@ func (s Schedule) Deadline(start time.Time, minutes int) time.Time {
 		cursor = until
 	}
 }
+
+func (s Schedule) IsOpenAt(at time.Time) bool {
+	local := at.In(s.zone)
+	minute := local.Hour()*60 + local.Minute()
+	for _, interval := range s.byDay[isoIndex(local.Weekday())] {
+		if interval.Opens <= minute && minute < interval.Closes {
+			return true
+		}
+	}
+	return false
+}

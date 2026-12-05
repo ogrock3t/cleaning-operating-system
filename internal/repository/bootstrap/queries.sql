@@ -28,6 +28,9 @@ INSERT INTO qr_codes (location_id, token)
 VALUES ($1, $2)
 ON CONFLICT (location_id) WHERE revoked_at IS NULL DO NOTHING;
 
+-- name: GetDemoQR :one
+SELECT token FROM qr_codes WHERE location_id = $1 AND revoked_at IS NULL;
+
 -- name: EnsureDemoWorker :exec
 INSERT INTO users (id, login, name, role, building_id, password_hash)
 VALUES ($1, $2, $3, 'WORKER', $4, $5)

@@ -446,6 +446,142 @@ func (e WorkerAssignmentTaskStatus) Valid() bool {
 	}
 }
 
+// Defines values for GetAdminDashboardParamsStatus.
+const (
+	GetAdminDashboardParamsStatusActive    GetAdminDashboardParamsStatus = "active"
+	GetAdminDashboardParamsStatusAll       GetAdminDashboardParamsStatus = "all"
+	GetAdminDashboardParamsStatusCompleted GetAdminDashboardParamsStatus = "completed"
+	GetAdminDashboardParamsStatusNew       GetAdminDashboardParamsStatus = "new"
+	GetAdminDashboardParamsStatusOverdue   GetAdminDashboardParamsStatus = "overdue"
+	GetAdminDashboardParamsStatusWorking   GetAdminDashboardParamsStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the GetAdminDashboardParamsStatus enum.
+func (e GetAdminDashboardParamsStatus) Valid() bool {
+	switch e {
+	case GetAdminDashboardParamsStatusActive:
+		return true
+	case GetAdminDashboardParamsStatusAll:
+		return true
+	case GetAdminDashboardParamsStatusCompleted:
+		return true
+	case GetAdminDashboardParamsStatusNew:
+		return true
+	case GetAdminDashboardParamsStatusOverdue:
+		return true
+	case GetAdminDashboardParamsStatusWorking:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetAdminDashboardParamsPeriod.
+const (
+	GetAdminDashboardParamsPeriodAll   GetAdminDashboardParamsPeriod = "all"
+	GetAdminDashboardParamsPeriodToday GetAdminDashboardParamsPeriod = "today"
+	GetAdminDashboardParamsPeriodWeek  GetAdminDashboardParamsPeriod = "week"
+)
+
+// Valid indicates whether the value is a known member of the GetAdminDashboardParamsPeriod enum.
+func (e GetAdminDashboardParamsPeriod) Valid() bool {
+	switch e {
+	case GetAdminDashboardParamsPeriodAll:
+		return true
+	case GetAdminDashboardParamsPeriodToday:
+		return true
+	case GetAdminDashboardParamsPeriodWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetAdminDashboardParamsSort.
+const (
+	Newest GetAdminDashboardParamsSort = "newest"
+	Oldest GetAdminDashboardParamsSort = "oldest"
+)
+
+// Valid indicates whether the value is a known member of the GetAdminDashboardParamsSort enum.
+func (e GetAdminDashboardParamsSort) Valid() bool {
+	switch e {
+	case Newest:
+		return true
+	case Oldest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetAdminOverviewParamsDays.
+const (
+	N30 GetAdminOverviewParamsDays = 30
+	N7  GetAdminOverviewParamsDays = 7
+)
+
+// Valid indicates whether the value is a known member of the GetAdminOverviewParamsDays enum.
+func (e GetAdminOverviewParamsDays) Valid() bool {
+	switch e {
+	case N30:
+		return true
+	case N7:
+		return true
+	default:
+		return false
+	}
+}
+
+// AdminDashboard defines model for AdminDashboard.
+type AdminDashboard struct {
+	Counts struct {
+		Active    Count `json:"active"`
+		Completed Count `json:"completed"`
+		New       Count `json:"new"`
+		Overdue   Count `json:"overdue"`
+		Total     Count `json:"total"`
+		Working   Count `json:"working"`
+	} `json:"counts"`
+	Items      []DashboardTask `json:"items"`
+	Matched    Count           `json:"matched"`
+	NextOffset *NextOffset     `json:"next_offset"`
+}
+
+// AdminOverview defines model for AdminOverview.
+type AdminOverview struct {
+	Buildings []struct {
+		Id   Uuid   `json:"id"`
+		Name string `json:"name"`
+	} `json:"buildings"`
+	Rooms []struct {
+		BuildingId Uuid    `json:"building_id"`
+		Floor      string  `json:"floor"`
+		Id         Uuid    `json:"id"`
+		QrToken    *string `json:"qr_token"`
+		Room       string  `json:"room"`
+	} `json:"rooms"`
+	Staff []struct {
+		BuildingId Uuid   `json:"building_id"`
+		Id         Uuid   `json:"id"`
+		Name       string `json:"name"`
+		OnShift    bool   `json:"on_shift"`
+		Tasks      Count  `json:"tasks"`
+	} `json:"staff"`
+	Statistics struct {
+		Completed Count `json:"completed"`
+		Days      []struct {
+			Count Count              `json:"count"`
+			Date  openapi_types.Date `json:"date"`
+		} `json:"days"`
+		Problems []struct {
+			Count Count       `json:"count"`
+			Type  ProblemType `json:"type"`
+		} `json:"problems"`
+		Total Count `json:"total"`
+	} `json:"statistics"`
+}
+
 // AdminTaskAction defines model for AdminTaskAction.
 type AdminTaskAction struct {
 	Action          AdminTaskActionAction `json:"action"`
@@ -545,6 +681,21 @@ type CreateUserInput struct {
 type CurrentAssignment struct {
 	Assignment *WorkerAssignment `json:"assignment"`
 	ServerTime Timestamp         `json:"server_time"`
+}
+
+// DashboardTask defines model for DashboardTask.
+type DashboardTask struct {
+	Building    string      `json:"building"`
+	Comment     *Comment    `json:"comment"`
+	CreatedAt   Timestamp   `json:"created_at"`
+	Floor       string      `json:"floor"`
+	Number      int         `json:"number"`
+	Priority    Priority    `json:"priority"`
+	ProblemType ProblemType `json:"problem_type"`
+	ReportCount Count       `json:"report_count"`
+	Room        string      `json:"room"`
+	Status      TaskStatus  `json:"status"`
+	WorkerName  *string     `json:"worker_name"`
 }
 
 // HistoryEntry defines model for HistoryEntry.
@@ -753,7 +904,7 @@ type ShiftStatus string
 // ShiftAction defines model for ShiftAction.
 type ShiftAction struct {
 	Action  ShiftActionAction `json:"action"`
-	ShiftId Uuid              `json:"shift_id"`
+	ShiftId *Uuid             `json:"shift_id,omitempty"`
 }
 
 // ShiftActionAction defines model for ShiftAction.Action.
@@ -892,8 +1043,16 @@ type WorkerAssignmentTaskStatus string
 
 // WorkerShift defines model for WorkerShift.
 type WorkerShift struct {
-	Available  bool      `json:"available"`
-	BuildingId Uuid      `json:"building_id"`
+	Available  bool `json:"available"`
+	BuildingId Uuid `json:"building_id"`
+	CanStart   bool `json:"can_start"`
+
+	// DemoQueue Ожидающие демозадачи своего корпуса на локальном стенде.
+	DemoQueue *[]struct {
+		Number      int         `json:"number"`
+		ProblemType ProblemType `json:"problem_type"`
+		Room        RoomLabel   `json:"room"`
+	} `json:"demo_queue,omitempty"`
 	ServerTime Timestamp `json:"server_time"`
 	Shift      *Shift    `json:"shift"`
 }
@@ -952,12 +1111,45 @@ type ListBuildingsParams struct {
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// GetAdminDashboardParams defines parameters for GetAdminDashboard.
+type GetAdminDashboardParams struct {
+	Status *GetAdminDashboardParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Period Сегодня или последние семь календарных дней по Москве либо все данные.
+	Period *GetAdminDashboardParamsPeriod `form:"period,omitempty" json:"period,omitempty"`
+
+	// Location Поиск по номеру заявки, корпусу, помещению и этажу.
+	Location    *string                      `form:"location,omitempty" json:"location,omitempty"`
+	BuildingId  *BuildingFilter              `form:"building_id,omitempty" json:"building_id,omitempty"`
+	ProblemType *ProblemType                 `form:"problem_type,omitempty" json:"problem_type,omitempty"`
+	Sort        *GetAdminDashboardParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+	Offset      *Offset                      `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetAdminDashboardParamsStatus defines parameters for GetAdminDashboard.
+type GetAdminDashboardParamsStatus string
+
+// GetAdminDashboardParamsPeriod defines parameters for GetAdminDashboard.
+type GetAdminDashboardParamsPeriod string
+
+// GetAdminDashboardParamsSort defines parameters for GetAdminDashboard.
+type GetAdminDashboardParamsSort string
+
 // ListLocationsParams defines parameters for ListLocations.
 type ListLocationsParams struct {
 	BuildingId *BuildingFilter `form:"building_id,omitempty" json:"building_id,omitempty"`
 	Limit      *Limit          `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset     *Offset         `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// GetAdminOverviewParams defines parameters for GetAdminOverview.
+type GetAdminOverviewParams struct {
+	// Days Число календарных дней по Москве, включая текущий.
+	Days *GetAdminOverviewParamsDays `form:"days,omitempty" json:"days,omitempty"`
+}
+
+// GetAdminOverviewParamsDays defines parameters for GetAdminOverview.
+type GetAdminOverviewParamsDays int
 
 // ListShiftsParams defines parameters for ListShifts.
 type ListShiftsParams struct {
@@ -1089,6 +1281,9 @@ type ServerInterface interface {
 	// ReplaceBuilding Обновить название и расписание корпуса
 	// (PUT /api/v1/admin/buildings/{buildingId})
 	ReplaceBuilding(w http.ResponseWriter, r *http.Request, buildingId BuildingId)
+	// GetAdminDashboard Получить сводку и список заявок для панели
+	// (GET /api/v1/admin/dashboard)
+	GetAdminDashboard(w http.ResponseWriter, r *http.Request, params GetAdminDashboardParams)
 	// ListLocations Получить помещения
 	// (GET /api/v1/admin/locations)
 	ListLocations(w http.ResponseWriter, r *http.Request, params ListLocationsParams)
@@ -1104,6 +1299,9 @@ type ServerInterface interface {
 	// RotateLocationQr Заменить QR
 	// (POST /api/v1/admin/locations/{locationId}/qr)
 	RotateLocationQr(w http.ResponseWriter, r *http.Request, locationId LocationId)
+	// GetAdminOverview Получить списки сотрудников, помещений и статистику
+	// (GET /api/v1/admin/overview)
+	GetAdminOverview(w http.ResponseWriter, r *http.Request, params GetAdminOverviewParams)
 	// ListShifts Получить смены в заданном интервале
 	// (GET /api/v1/admin/shifts)
 	ListShifts(w http.ResponseWriter, r *http.Request, params ListShiftsParams)
@@ -1209,6 +1407,12 @@ func (_ Unimplemented) ReplaceBuilding(w http.ResponseWriter, r *http.Request, b
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAdminDashboard Получить сводку и список заявок для панели
+// (GET /api/v1/admin/dashboard)
+func (_ Unimplemented) GetAdminDashboard(w http.ResponseWriter, r *http.Request, params GetAdminDashboardParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListLocations Получить помещения
 // (GET /api/v1/admin/locations)
 func (_ Unimplemented) ListLocations(w http.ResponseWriter, r *http.Request, params ListLocationsParams) {
@@ -1236,6 +1440,12 @@ func (_ Unimplemented) GetLocationQr(w http.ResponseWriter, r *http.Request, loc
 // RotateLocationQr Заменить QR
 // (POST /api/v1/admin/locations/{locationId}/qr)
 func (_ Unimplemented) RotateLocationQr(w http.ResponseWriter, r *http.Request, locationId LocationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAdminOverview Получить списки сотрудников, помещений и статистику
+// (GET /api/v1/admin/overview)
+func (_ Unimplemented) GetAdminOverview(w http.ResponseWriter, r *http.Request, params GetAdminOverviewParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1496,6 +1706,117 @@ func (siw *ServerInterfaceWrapper) ReplaceBuilding(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminDashboard operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminDashboard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAdminDashboardParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "location" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "location", r.URL.Query(), &params.Location, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "location"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "location", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "building_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "building_id", r.URL.Query(), &params.BuildingId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "building_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "building_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "problem_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "problem_type", r.URL.Query(), &params.ProblemType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "problem_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "problem_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminDashboard(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListLocations operation middleware
 func (siw *ServerInterfaceWrapper) ListLocations(w http.ResponseWriter, r *http.Request) {
 
@@ -1638,6 +1959,39 @@ func (siw *ServerInterfaceWrapper) RotateLocationQr(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RotateLocationQr(w, r, locationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminOverview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAdminOverviewParams
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminOverview(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2839,6 +3193,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/api/v1/admin/shifts/{shiftId}", wrapper.UpdateShift)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/dashboard", wrapper.GetAdminDashboard)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/overview", wrapper.GetAdminOverview)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/tasks", wrapper.ListTasks)

@@ -3,8 +3,11 @@ package outbox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres/transaction"
@@ -32,4 +35,27 @@ func (r *Repository) Save(ctx context.Context, topic string, event model.Event) 
 		return fmt.Errorf("save outbox event: %w", err)
 	}
 	return nil
+}
+
+type Pending struct {
+	ID       uuid.UUID
+	Key      uuid.UUID
+	Topic    string
+	Envelope []byte
+}
+
+func (r *Repository) Next(ctx context.Context) (Pending, bool, error) {
+	var p Pending
+	err := r.tx.Executor(ctx).QueryRow(ctx, `
+		SELECT event_id,entity_id,topic,envelope FROM outbox_events WHERE published_at IS NULL
+		ORDER BY created_at,event_id LIMIT 1 FOR UPDATE`).Scan(&p.ID, &p.Key, &p.Topic, &p.Envelope)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Pending{}, false, nil
+	}
+	return p, err == nil, err
+}
+
+func (r *Repository) Published(ctx context.Context, id uuid.UUID) error {
+	_, err := r.tx.Executor(ctx).Exec(ctx, "UPDATE outbox_events SET published_at=clock_timestamp() WHERE event_id=$1", id)
+	return err
 }
