@@ -1,0 +1,9 @@
+.brand { display: flex; white-space: nowrap; align-items: center; gap: .55rem; color: var(--ink); font-size: 1.35rem; font-weight: 780; letter-spacing: -.05em; }
+.mark { flex-shrink: 0; position: relative; display: block; width: 1.8rem; height: 1.9rem; color: var(--accent); transform: rotate(31deg); }
+.mark::before, .mark::after, .mark i { position: absolute; content: ""; background: currentColor; }
+.mark::before { top: 0; left: .85rem; width: .22rem; height: .86rem; border-radius: .2rem; }
+.mark::after { top: .69rem; left: .56rem; width: .79rem; height: .31rem; border-radius: .4rem .4rem .12rem .12rem; }
+.mark i {
+  top: 1.07rem; left: .26rem; width: 1.24rem; height: .72rem;
+  clip-path: polygon(20% 0, 86% 0, 100% 93%, 79% 100%, 77% 55%, 69% 100%, 47% 100%, 53% 54%, 36% 100%, 12% 89%, 0 70%);
+}

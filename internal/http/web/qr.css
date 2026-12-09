@@ -1,0 +1,72 @@
+:root {
+  color-scheme: light;
+  --canvas: #edf0f3;
+  --paper: #fff;
+  --ink: #131a24;
+  --muted: #506070;
+  --line: #d7dce3;
+  --green: #187640;
+  --green-dark: #125c33;
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+.sheet {
+  width: 100%; max-width: 29rem; min-height: 100svh; margin-inline: auto;
+  background: var(--paper); overflow-wrap: anywhere;
+}
+.masthead { padding: 1.15rem clamp(1rem, 6vw, 2rem) .5rem; }
+.wordmark { display: inline-flex; align-items: center; gap: .55rem; font-size: 1.12rem; font-weight: 780; letter-spacing: -.025em; }
+.brand-mark {
+  display: inline-block; flex: 0 0 1.35rem; width: 1.35rem; height: 1.6rem; color: var(--green);
+  position: relative; transform: rotate(28deg);
+}
+.brand-mark::before {
+  content: ""; position: absolute; inset: .01rem auto auto .64rem; width: .18rem; height: 1rem;
+  background: currentColor; border-radius: .2rem;
+}
+.brand-mark i {
+  position: absolute; inset: .77rem auto auto .27rem; width: .93rem; height: .66rem;
+  background: currentColor; clip-path: polygon(20% 5%, 77% 5%, 100% 100%, 70% 88%, 65% 100%, 45% 88%, 35% 100%, 0 100%);
+}
+.content { padding: 1.15rem clamp(1rem, 6vw, 2rem) max(1.7rem, env(safe-area-inset-bottom)); }
+h1 { margin: 0; font-size: clamp(1.28rem, 5.2vw, 1.85rem); font-weight: 760; line-height: 1.2; letter-spacing: -.03em; }
+.intro { margin: .55rem 0 1rem; color: var(--muted); font-size: .94rem; }
+.room { display: grid; grid-template-columns: 1.15rem minmax(0,1fr); align-items: start; gap: .66rem; padding: .8rem; background: #eef0f3; border-radius: .6rem; }
+.room-address { display: grid; gap: .08rem; line-height: 1.38; font-size: .95rem; }
+.room-address small { color: var(--muted); margin-top: .2rem; }
+.room-pin { width: .72rem; height: .72rem; border: 2px solid #536173; border-radius: 65% 65% 65% 0; transform: translate(.15rem,.21rem) rotate(-45deg); }
+.room-pin::before { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: #536173; }
+.fields { display: grid; gap: .4rem; padding: 0; border: 0; min-inline-size: 0; margin: .9rem 0 0; }
+.fields label { display: flex; flex-wrap: wrap; gap: .25rem .4rem; align-items: baseline; font-weight: 650; font-size: .88rem; }
+.fields label span { font-size: .8rem; font-weight: 450; color: var(--muted); }
+.fields label:not(:first-child) { margin-top: .4rem; }
+select, textarea, button { font: inherit; }
+select, textarea {
+  width: 100%; min-width: 0; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: .44rem;
+  background: var(--paper); color: var(--ink);
+}
+select { min-height: 2.8rem; }
+textarea { min-height: 3.65rem; resize: vertical; }
+button {
+  background: var(--green); color: white; width: 100%; min-height: 2.95rem;
+  border: 0; border-radius: .52rem; padding: .5rem .85rem; margin-top: .85rem;
+  font-weight: 670; cursor: pointer;
+}
+button:hover:enabled { background: var(--green-dark); }
+button:disabled { opacity: .63; cursor: default; }
+:where(button, select, textarea):focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+.field-error { margin: 0; color: #962635; font-size: .84rem; }
+.field-error:empty { position: absolute; }
+.feedback, .error p { color: var(--muted); }
+.feedback { margin: .45rem 0 0; font-size: .9rem; }
+.feedback:empty { display: none; }
+.success { display: grid; justify-items: center; gap: 1.25rem; padding-block: clamp(3rem, 12vw, 5.5rem); text-align: center; }
+.success-mark { display: grid; width: 4.5rem; height: 4.5rem; place-items: center; background: #e0f0e5; border-radius: 50%; color: var(--green); }
+.success-mark::before { content: ""; width: 1.35rem; height: .75rem; border: solid currentColor; border-width: 0 0 3px 3px; transform: translateY(-.1rem) rotate(-45deg); }
+@media (min-width: 40rem) {
+  body { padding: min(4vw, 3.25rem) 1rem; }
+  .sheet { border: 1px solid var(--line); border-radius: .9rem; min-height: auto; overflow: hidden; }
+}

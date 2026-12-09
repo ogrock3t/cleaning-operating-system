@@ -1,0 +1,16 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: migrations
+    queries:
+      - internal/repository/bootstrap/queries.sql
+      - internal/repository/location/queries.sql
+      - internal/repository/report/queries.sql
+      - internal/repository/task/queries.sql
+      - internal/repository/outbox/queries.sql
+    gen:
+      go:
+        package: sqlc
+        out: internal/repository/sqlc
+        sql_package: pgx/v5
+        omit_unused_structs: true

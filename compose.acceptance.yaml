@@ -1,0 +1,7 @@
+# Uses compose.yaml exactly as in the README, with an isolated project and fresh volumes.
+services:
+  service:
+    environment:
+      CLEANOPS_PUBLIC_URL: http://localhost:${CLEANOPS_ACCEPTANCE_PORT:-18080}
+    ports: !override
+      - "127.0.0.1:${CLEANOPS_ACCEPTANCE_PORT:-18080}:8080"

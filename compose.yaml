@@ -1,0 +1,101 @@
+name: cleanops
+
+x-app: &app
+  build: .
+
+x-db-env: &db-env
+  CLEANOPS_DB_HOST: postgres
+  CLEANOPS_DB_PORT: "5432"
+  CLEANOPS_DB_NAME: cleanops
+  CLEANOPS_DB_USER: cleanops
+  CLEANOPS_DB_PASSWORD: ${CLEANOPS_DB_PASSWORD:?set CLEANOPS_DB_PASSWORD in .env}
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: cleanops
+      POSTGRES_USER: cleanops
+      POSTGRES_PASSWORD: ${CLEANOPS_DB_PASSWORD:?set CLEANOPS_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "cleanops", "-d", "cleanops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.1.2
+    environment:
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  kafka-init:
+    image: apache/kafka:4.1.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in cleanops.tasks.v1 cleanops.workers.v1; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic "$$topic" --partitions 1 --replication-factor 1
+        done
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    environment: *db-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  service:
+    <<: *app
+    environment:
+      <<: *db-env
+      CLEANOPS_KAFKA_BROKERS: kafka:9092
+      CLEANOPS_PUBLIC_URL: ${CLEANOPS_PUBLIC_URL:-http://localhost:8080}
+      CLEANOPS_REPORTS_PER_MINUTE: ${CLEANOPS_REPORTS_PER_MINUTE:-60}
+      CLEANOPS_PUSH_SUBJECT: ${CLEANOPS_PUSH_SUBJECT:-mailto:admin@example.com}
+      CLEANOPS_ADMIN_LOGIN: ${CLEANOPS_ADMIN_LOGIN:-}
+      CLEANOPS_ADMIN_PASSWORD: ${CLEANOPS_ADMIN_PASSWORD:-}
+      CLEANOPS_DEMO_DATA: ${CLEANOPS_DEMO_DATA:-false}
+      CLEANOPS_DEMO_PASSWORD: ${CLEANOPS_DEMO_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${CLEANOPS_HTTP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  kafka-data:

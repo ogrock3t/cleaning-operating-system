@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QR-табличка — {{.Room}} — CleanOps</title>
+  <link rel="stylesheet" href="/assets/qr-sign.css">
+</head>
+<body>
+  <p class="print-hint">Печать или сохранение в PDF: Ctrl+P / ⌘P. Формат A4, масштаб 100%.</p>
+  <main class="sign">
+    <header class="brand">CleanOps</header>
+    <h1>Нужна уборка?</h1>
+    <p class="instruction">Сканируй QR и нажми <strong>«Отправить»</strong></p>
+    <img class="qr" src="{{.Image}}" alt="QR-код формы заявки на уборку" width="384" height="384">
+    <div class="address"><strong>{{.Building}}</strong><span>Этаж {{.Floor}}</span><strong>{{.Room}}</strong></div>
+  </main>
+</body>
+</html>

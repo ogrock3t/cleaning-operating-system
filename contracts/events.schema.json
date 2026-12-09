@@ -1,0 +1,612 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CleanOps Kafka events v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "type",
+    "entity_type",
+    "entity_id",
+    "entity_version",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "event_id": {
+      "$ref": "#/$defs/Uuid"
+    },
+    "type": {
+      "type": "string"
+    },
+    "entity_type": {
+      "type": "string",
+      "enum": [
+        "task",
+        "worker"
+      ]
+    },
+    "entity_id": {
+      "$ref": "#/$defs/Uuid"
+    },
+    "entity_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "occurred_at": {
+      "$ref": "#/$defs/Timestamp"
+    },
+    "data": {
+      "type": "object"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "type": {
+          "const": "task.created"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskCreated"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.assigned"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskAssigned"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.accepted"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskAccepted"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.requeued"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskRequeued"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.started"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskStarted"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.completed"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskCompleted"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.cancelled"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskCancelled"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.overdue"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskOverdue"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.needs_attention"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskNeedsAttention"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "worker.available"
+        },
+        "entity_type": {
+          "const": "worker"
+        },
+        "data": {
+          "$ref": "#/$defs/WorkerAvailable"
+        }
+      }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.priority_changed"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskPriorityChanged"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "Cycle": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "Priority": {
+      "type": "string",
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "STANDARD"
+      ]
+    },
+    "ProblemType": {
+      "type": "string",
+      "enum": [
+        "WET_FLOOR",
+        "HEAVY_DIRT",
+        "MISSING_SUPPLIES",
+        "FULL_BIN",
+        "NORMAL_DIRT",
+        "OTHER",
+        "UNSPECIFIED"
+      ]
+    },
+    "TaskCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "location_id",
+        "problem_type",
+        "priority",
+        "reaction_deadline"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "location_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "problem_type": {
+          "$ref": "#/$defs/ProblemType"
+        },
+        "priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "reaction_deadline": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "TaskAssigned": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id",
+        "previous_assignment_id",
+        "cycle",
+        "mode",
+        "respond_by"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "worker_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "previous_assignment_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cycle": {
+          "$ref": "#/$defs/Cycle"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "AUTO",
+            "MANUAL"
+          ]
+        },
+        "respond_by": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "TaskAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "worker_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        }
+      }
+    },
+    "TaskRequeued": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id",
+        "cycle",
+        "cause"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worker_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shift_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cycle": {
+          "$ref": "#/$defs/Cycle"
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "DECLINED",
+            "TIMEOUT",
+            "SHIFT_ENDED",
+            "ADMIN_REQUEUE"
+          ]
+        }
+      }
+    },
+    "TaskStarted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id",
+        "first_started_at"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "worker_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "first_started_at": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "TaskCompleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "worker_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        }
+      }
+    },
+    "TaskCancelled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "previous_assignment_id"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "previous_assignment_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "TaskOverdue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "reaction_deadline"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "reaction_deadline": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "CandidatesExhausted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "cause",
+        "cycle",
+        "retry_from"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "cause": {
+          "const": "CANDIDATES_EXHAUSTED"
+        },
+        "cycle": {
+          "$ref": "#/$defs/Cycle"
+        },
+        "retry_from": {
+          "$ref": "#/$defs/Timestamp"
+        }
+      }
+    },
+    "AttentionOnAssignment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "assignment_id",
+        "worker_id",
+        "shift_id",
+        "cause"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "worker_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "WORKER_ISSUE",
+            "SHIFT_ENDED_WITH_TASK"
+          ]
+        }
+      }
+    },
+    "TaskNeedsAttention": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CandidatesExhausted"
+        },
+        {
+          "$ref": "#/$defs/AttentionOnAssignment"
+        }
+      ]
+    },
+    "WorkerAvailable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "shift_id",
+        "cause"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "shift_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "SHIFT_STARTED",
+            "AVAILABILITY_ENABLED",
+            "ASSIGNMENT_RELEASED"
+          ]
+        }
+      }
+    },
+    "TaskPriorityChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "old_priority",
+        "new_priority"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "old_priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "new_priority": {
+          "$ref": "#/$defs/Priority"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "event_id": "29dd7c99-8350-4a2c-af0e-cf66e63cbd56",
+      "type": "task.assigned",
+      "entity_type": "task",
+      "entity_id": "7ebf5f0d-f040-4c54-9b99-29c5ff2cfe7d",
+      "entity_version": 2,
+      "occurred_at": "2026-12-03T07:00:00Z",
+      "data": {
+        "building_id": "2021d416-5050-4a61-8db4-571b5938dfa5",
+        "assignment_id": "b976d53c-f648-4ed8-bd9f-339a9040a369",
+        "worker_id": "5368c24f-d109-4e56-9e22-013ba7929561",
+        "shift_id": "80f95561-2836-4f2a-acd0-adf450808416",
+        "previous_assignment_id": null,
+        "cycle": 1,
+        "mode": "AUTO",
+        "respond_by": "2026-12-03T07:02:00Z"
+      }
+    }
+  ]
+}

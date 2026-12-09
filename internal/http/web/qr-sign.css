@@ -1,0 +1,27 @@
+:root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #17241d; background: #edf2ef; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 1.5rem; }
+.print-hint { max-width: 46rem; margin: 0 auto 1rem; color: #4c6052; text-align: center; }
+.sign { max-width: 46rem; margin: auto; padding: 3rem 2rem; background: #fff; text-align: center; border: 2px solid #187644; border-radius: 1rem; break-inside: avoid; }
+.brand { color: #187644; font-size: 1.5rem; font-weight: 750; margin-bottom: 2rem; }
+h1 { margin: 0; font-size: clamp(2.2rem, 7vw, 3.75rem); line-height: 1.15; letter-spacing: -.04em; }
+.instruction { font-size: clamp(1.15rem, 4vw, 1.7rem); margin: .9rem 0 1.5rem; }
+.qr { display: block; width: min(100%, 24rem); height: auto; margin: auto; image-rendering: pixelated; }
+.address { display: grid; gap: .3rem; margin-top: 1.5rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+.address span, .optional { color: #4c6052; }
+.optional { margin: 1.5rem 0 .75rem; }
+.url { color: #187644; font-size: .8rem; overflow-wrap: anywhere; }
+@page { size: A4 portrait; margin: 15mm; }
+@media print {
+ :root { background: white; }
+ body { padding: 0; }
+ .print-hint { display: none; }
+ .sign { width: 180mm; max-width: 100%; padding: 15mm 10mm; border-radius: 0; }
+ .brand { margin-bottom: 10mm; }
+ h1 { font-size: 36pt; }
+ .instruction { font-size: 19pt; }
+ .qr { width: 95mm; height: 95mm; }
+ .address { font-size: 15pt; }
+ .optional { font-size: 11pt; }
+ .url { font-size: 9pt; }
+}
