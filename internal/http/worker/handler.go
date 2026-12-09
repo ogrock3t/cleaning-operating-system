@@ -65,6 +65,25 @@ func (h *Handler) CurrentAssignment(w http.ResponseWriter, r *http.Request) {
 	}{assignment, now}, err)
 }
 
+func (h *Handler) AvailableTasks(w http.ResponseWriter, r *http.Request) {
+	tasks, err := h.service.AvailableTasks(r.Context(), session.Current(r).User)
+	now := time.Now()
+	respond(w, r, struct {
+		Tasks      []model.AvailableTask `json:"tasks"`
+		ServerTime time.Time             `json:"server_time"`
+	}{tasks, now}, err)
+}
+
+func (h *Handler) ClaimTask(w http.ResponseWriter, r *http.Request) {
+	taskID, err := uuid.Parse(chi.URLParam(r, "taskId"))
+	if err != nil {
+		domainerror.Invalid(w, r, "Неверный номер задачи.")
+		return
+	}
+	result, err := h.service.ClaimTask(r.Context(), session.Current(r).User, taskID)
+	respond(w, r, result, err)
+}
+
 func (h *Handler) AssignmentAction(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "assignmentId"))
 	if err != nil {
@@ -72,16 +91,17 @@ func (h *Handler) AssignmentAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
+		Action string  `json:"action"`
+		Reason *string `json:"reason"`
 	}
 	if !domainerror.ReadJSON(w, r, &input) {
 		return
 	}
-	if input.Action != "ACCEPT" && input.Action != "START" && input.Action != "COMPLETE" {
+	if _, err := task.WorkerAction(input.Action); err != nil {
 		domainerror.Invalid(w, r, "Недоступное действие для назначения.")
 		return
 	}
-	result, err := h.service.ActOnAssignment(r.Context(), session.Current(r).User, id, input.Action)
+	result, err := h.service.ActOnAssignment(r.Context(), session.Current(r).User, id, input.Action, input.Reason)
 	respond(w, r, result, err)
 }
 
@@ -139,7 +159,9 @@ func respond(w http.ResponseWriter, r *http.Request, result any, err error) {
 	case errors.Is(err, workerusecase.ErrStale):
 		domainerror.Write(w, r, domainerror.Problem{Status: 409, Code: "STALE_ASSIGNMENT", Message: "Это назначение уже закрыто."})
 	case errors.Is(err, workerusecase.ErrExpired):
-		domainerror.Write(w, r, domainerror.Problem{Status: 409, Code: "ASSIGNMENT_EXPIRED", Message: "Время для принятия задачи истекло."})
+		domainerror.Write(w, r, domainerror.Problem{Status: 409, Code: "ASSIGNMENT_EXPIRED", Message: "Время для ответа на назначение истекло."})
+	case errors.Is(err, task.ErrReason):
+		domainerror.Invalid(w, r, "Для сообщения о проблеме укажите причину. Допустимо до 500 символов.")
 	case errors.Is(err, task.ErrTransition):
 		domainerror.Write(w, r, domainerror.Problem{Status: 409, Code: "INVALID_TRANSITION", Message: "Текущий статус задачи не позволяет выполнить действие."})
 	default:

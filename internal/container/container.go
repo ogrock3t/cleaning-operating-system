@@ -20,23 +20,29 @@ import (
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/middleware"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/createreport"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/public/openform"
+	pushhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/push"
 	sessionhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/session"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/web"
 	workerhttp "github.com/ogrock3t/cleaning-operating-system/internal/http/worker"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/password"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres/transaction"
+	pushinfra "github.com/ogrock3t/cleaning-operating-system/internal/infra/webpush"
+	adminrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/admin"
 	bootstraprepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/bootstrap"
 	dashboardrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/dashboard"
 	locationrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/location"
 	outboxrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/outbox"
+	pushrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/push"
 	reportrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/report"
 	sessionrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/session"
 	taskrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/task"
 	workerrepo "github.com/ogrock3t/cleaning-operating-system/internal/repository/worker"
+	adminusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/admin"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/bootstrap"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/dashboard"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/location/openqr"
+	pushusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/push"
 	reportcreate "github.com/ogrock3t/cleaning-operating-system/internal/usecase/report/create"
 	sessionusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/session"
 	workerusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/worker"
@@ -50,6 +56,7 @@ type App struct {
 	kafka    *kgo.Client
 	consumer *kgo.Client
 	jobs     *worker.Jobs
+	pushes   *pushusecase.Service
 }
 
 func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, error) {
@@ -84,6 +91,23 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	locations := locationrepo.New(transactions)
 	openQR := openform.New(openqr.New(locations), logger)
 	outbox := outboxrepo.New(transactions)
+	pushRepository := pushrepo.New(transactions)
+	proposedKeys, err := pushinfra.GenerateKeys()
+	if err != nil {
+		consumer.Close()
+		kafka.Close()
+		db.Close()
+		return nil, fmt.Errorf("generate push keys: %w", err)
+	}
+	pushKeys, err := pushRepository.Keys(ctx, proposedKeys)
+	if err != nil {
+		consumer.Close()
+		kafka.Close()
+		db.Close()
+		return nil, fmt.Errorf("load push keys: %w", err)
+	}
+	pushService := pushusecase.New(pushRepository, transactions, pushinfra.New(pushKeys, cfg.PushSubject), pushKeys.Public, logger)
+
 	reports := reportcreate.New(locations, reportrepo.New(transactions), taskrepo.New(transactions), outbox, transactions, time.Now)
 	createReport := createreport.New(reports, logger)
 	demoEnabled := cfg.LocalDemo && cfg.DemoPassword == account.DemoCleanerPassword
@@ -109,9 +133,10 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 	limiter := middleware.NewReportLimiter(cfg.ReportsPerMinute, time.Now)
 	app := &App{
 		logger: logger,
+		pushes: pushService,
 		server: &http.Server{
 			Addr:              cfg.HTTPAddr,
-			Handler:           transport.NewRouter(db.Ping, openQR, createReport, qrScript, limiter, staffAssets, sessions, workers, adminhttp.Dashboard(dash), adminhttp.Overview(dash), demoQR),
+			Handler:           transport.NewRouter(db.Ping, openQR, createReport, qrScript, limiter, staffAssets, sessions, workers, adminhttp.Dashboard(dash), adminhttp.Overview(dash), demoQR, adminhttp.NewManagement(adminusecase.New(adminrepo.New(transactions, cfg.PublicURL.String()), transactions, outbox, password.Hash, time.Now), cfg.PublicURL.String()), pushhttp.New(pushService)),
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       10 * time.Second,
 			WriteTimeout:      15 * time.Second,
@@ -119,7 +144,7 @@ func New(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, err
 		},
 		db:    db,
 		kafka: kafka, consumer: consumer,
-		jobs: worker.New(transactions, outbox, kafka, consumer, workerService, refillDemo, logger),
+		jobs: worker.New(transactions, outbox, kafka, consumer, workerService, refillDemo, logger, pushService),
 	}
 
 	if err := bootstrap.Run(ctx, repository, transactions, password.Hash, bootstrap.Options{
@@ -147,7 +172,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.logger.Info("HTTP server listening", "address", listener.Addr().String())
 	ctx, stopJobs := context.WithCancel(ctx)
 	var jobs sync.WaitGroup
-	for _, run := range []func(context.Context){a.jobs.Relay, a.jobs.Consume, a.jobs.Schedule} {
+	for _, run := range []func(context.Context){a.jobs.Relay, a.jobs.Consume, a.jobs.Schedule, a.pushes.Run} {
 		jobs.Go(func() { run(ctx) })
 	}
 	defer func() {

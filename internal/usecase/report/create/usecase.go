@@ -65,18 +65,23 @@ func (u *Usecase) Execute(ctx context.Context, token string, key uuid.UUID, prob
 		}
 
 		at := u.now().UTC().Truncate(time.Microsecond)
-		target, active, err := u.tasks.FindActiveForUpdate(ctx, room.ID, input.Problem)
+		target, active, err := u.tasks.FindActiveForUpdate(ctx, room.ID)
 		if err != nil {
 			return err
 		}
-		var newTask model.NewTask
+		newTask, err := u.newTask(ctx, room, input.Problem, at)
+		if err != nil {
+			return err
+		}
 		if !active {
-			newTask, err = u.newTask(ctx, room, input.Problem, at)
+			target, err = u.tasks.Create(ctx, newTask)
 			if err != nil {
 				return err
 			}
-			target, err = u.tasks.Create(ctx, newTask)
-			if err != nil {
+		}
+
+		if active {
+			if err := u.tasks.ApplyReportPolicy(ctx, target.ID, newTask); err != nil {
 				return err
 			}
 		}

@@ -2,6 +2,7 @@
   "name": "cleanops-web",
   "private": true,
   "scripts": {
+    "test": "node --test src/*.test.mjs",
     "build": "esbuild src/qr.jsx src/staff.jsx --bundle --minify --jsx=automatic --target=es2020 --outdir=dist"
   },
   "dependencies": {

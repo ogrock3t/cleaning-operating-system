@@ -175,6 +175,38 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/CurrentAssignment' } }
         default: { $ref: '#/components/responses/Problem' }
 
+  /api/v1/worker/tasks/available:
+    get:
+      operationId: getAvailableTasks
+      tags: [Worker]
+      summary: Получить все активные задачи своего корпуса
+      responses:
+        '200':
+          description: Все активные задачи корпуса со статусами и комментариями обращений. Взять вручную можно задачу в статусе CREATED.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/AvailableTasksResponse' } }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /api/v1/worker/tasks/{taskId}/claim:
+    parameters:
+      - name: taskId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    post:
+      operationId: claimTask
+      tags: [Worker]
+      security: [{ sessionCookie: [], csrfToken: [] }]
+      summary: Взять задачу из очереди вручную
+      responses:
+        '200':
+          description: Задача назначена сотруднику.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/WorkerActionResult' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+
   /api/v1/worker/assignments/{assignmentId}/actions:
     parameters: [{ $ref: '#/components/parameters/AssignmentId' }]
     post:
@@ -182,6 +214,7 @@ paths:
       tags: [Worker]
       security: [{ sessionCookie: [], csrfToken: [] }]
       summary: Выполнить действие по назначению
+      description: После принятия сотрудник может завершить задачу или вернуть её в очередь без указания причины.
       requestBody:
         required: true
         content:
@@ -189,6 +222,8 @@ paths:
             schema: { $ref: '#/components/schemas/WorkerAction' }
             examples:
               accept: { value: { action: ACCEPT } }
+              decline: { value: { action: DECLINE } }
+              complete: { value: { action: COMPLETE } }
               reportIssue: { value: { action: REPORT_ISSUE, reason: Нет доступа в помещение } }
       responses:
         '200':
@@ -197,6 +232,81 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/WorkerActionResult' } }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /api/v1/worker/push/config:
+    get:
+      operationId: getWorkerPushConfig
+      tags: [Worker]
+      summary: Получить открытый VAPID-ключ для подписки устройства
+      responses:
+        '200':
+          description: Постоянный открытый ключ сервиса, приватный ключ не передаётся клиенту.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [public_key]
+                additionalProperties: false
+                properties:
+                  public_key: { type: string }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/worker/push/subscriptions:
+    put:
+      operationId: saveWorkerPushSubscription
+      tags: [Worker]
+      security: [{ sessionCookie: [], csrfToken: [] }]
+      summary: Сохранить подписку текущего устройства и связать её с текущей сессией
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PushSubscription' } }
+      responses:
+        '204': { description: Подписка сохранена. Повторный запрос обновляет ту же подписку. }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      operationId: deleteWorkerPushSubscription
+      tags: [Worker]
+      security: [{ sessionCookie: [], csrfToken: [] }]
+      summary: Отключить свою подписку на этом устройстве
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PushEndpoint' } }
+      responses:
+        '204': { description: Подписка отключена. }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/worker/push/test:
+    post:
+      operationId: sendWorkerTestPush
+      tags: [Worker]
+      security: [{ sessionCookie: [], csrfToken: [] }]
+      summary: Поставить тестовый пуш своему устройству в очередь, не чаще раза в 30 секунд
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/PushEndpoint' } }
+      responses:
+        '202':
+          description: Пуш поставлен в очередь. Фактическое принятие сервисом доставки проверяется по квитанции.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/PushReceipt' } }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/v1/worker/push/deliveries/{deliveryId}:
+    parameters:
+      - name: deliveryId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Uuid' }
+    get:
+      operationId: getWorkerPushReceipt
+      tags: [Worker]
+      summary: Проверить состояние своей доставки
+      responses:
+        '200':
+          description: SENT означает принятие пуш-провайдером, а не подтверждение показа телефоном.
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/PushReceipt' } }
         default: { $ref: '#/components/responses/Problem' }
 
   /api/v1/notifications:
@@ -258,7 +368,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/BuildingInput' } }
       responses:
-        '201': { $ref: '#/components/responses/Building' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         default: { $ref: '#/components/responses/Problem' }
 
   /api/v1/admin/buildings/{buildingId}:
@@ -273,7 +383,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/BuildingInput' } }
       responses:
-        '200': { $ref: '#/components/responses/Building' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -302,7 +412,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/LocationInput' } }
       responses:
-        '201': { $ref: '#/components/responses/Location' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -318,7 +428,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/RoomInput' } }
       responses:
-        '200': { $ref: '#/components/responses/Location' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
@@ -328,10 +438,10 @@ paths:
     get:
       operationId: getLocationQr
       tags: [Admin]
-      summary: Получить изображение действующего QR
+      summary: Скачать PNG-табличку с действующим QR-кодом
       responses:
         '200':
-          description: PNG для печати с адресом текущей QR-страницы.
+          description: Оформленная PNG-табличка с заголовком, QR-кодом, корпусом, этажом и помещением.
           content:
             image/png: { schema: { type: string, format: binary } }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -342,7 +452,22 @@ paths:
       security: [{ sessionCookie: [], csrfToken: [] }]
       summary: Заменить QR
       responses:
-        '200': { $ref: '#/components/responses/Location' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /api/v1/admin/locations/{locationId}/sign:
+    parameters: [{ $ref: '#/components/parameters/LocationId' }]
+    get:
+      operationId: getLocationPrintableSign
+      tags: [Admin]
+      summary: Получить табличку A4 с адресом помещения и действующим QR-кодом
+      responses:
+        '200':
+          description: HTML для печати или сохранения в PDF через браузер. Доступ ограничен корпусом администратора.
+          content:
+            text/html: { schema: { type: string } }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/NotFound' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -374,7 +499,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/CreateUserInput' } }
       responses:
-        '201': { $ref: '#/components/responses/User' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -390,7 +515,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/UpdateUserInput' } }
       responses:
-        '200': { $ref: '#/components/responses/User' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
@@ -440,7 +565,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/CreateShiftInput' } }
       responses:
-        '201': { $ref: '#/components/responses/Shift' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
 
@@ -460,7 +585,7 @@ paths:
         content:
           application/json: { schema: { $ref: '#/components/schemas/ShiftWindow' } }
       responses:
-        '200': { $ref: '#/components/responses/Shift' }
+        '204': { description: Изменения сохранены. Обновите соответствующий список. }
         '409': { $ref: '#/components/responses/Conflict' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
@@ -481,7 +606,7 @@ paths:
       parameters:
         - name: status
           in: query
-          schema: { type: string, enum: [all, active, overdue, new, working, completed], default: all }
+          schema: { type: string, enum: [all, active, overdue, new, working, completed, attention], default: all }
         - name: period
           in: query
           schema: { type: string, enum: [today, week, all], default: today }
@@ -514,7 +639,8 @@ paths:
         - name: days
           in: query
           description: Число календарных дней по Москве, включая текущий.
-          schema: { type: integer, enum: [7, 30], default: 7 }
+          schema: { type: integer, enum: [1, 7, 30], default: 7 }
+        - $ref: '#/components/parameters/BuildingFilter'
       responses:
         '200':
           description: Списки для панели администратора и статистика по заявкам за период.
@@ -598,42 +724,18 @@ paths:
             application/json: { schema: { $ref: '#/components/schemas/HistoryPage' } }
         default: { $ref: '#/components/responses/Problem' }
 
-  /api/v1/admin/tasks/{taskId}/candidates:
-    parameters: [{ $ref: '#/components/parameters/TaskId' }]
-    get:
-      operationId: listTaskCandidates
-      tags: [Admin]
-      summary: Получить доступных сотрудников корпуса для ручного назначения
-      parameters:
-        - $ref: '#/components/parameters/Limit'
-        - $ref: '#/components/parameters/Offset'
-      responses:
-        '200':
-          description: Кандидаты по числу назначений за смену. Для завершённой или отменённой задачи список пуст.
-          content:
-            application/json: { schema: { $ref: '#/components/schemas/CandidatePage' } }
-        '404': { $ref: '#/components/responses/NotFound' }
-        default: { $ref: '#/components/responses/Problem' }
-
   /api/v1/admin/tasks/{taskId}/actions:
     parameters: [{ $ref: '#/components/parameters/TaskId' }]
     post:
       operationId: actOnTask
       tags: [Admin]
       security: [{ sessionCookie: [], csrfToken: [] }]
-      summary: Назначить, переназначить, вернуть в очередь, отменить или изменить приоритет
+      summary: Вернуть заявку в очередь, отменить или изменить приоритет
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/AdminTaskAction' }
-            examples:
-              reassign:
-                value:
-                  action: REASSIGN
-                  expected_version: 7
-                  worker_id: 5368c24f-d109-4e56-9e22-013ba7929561
-                  reason: Окончание смены исполнителя
       responses:
         '200': { $ref: '#/components/responses/Task' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -787,6 +889,32 @@ components:
     Role: { type: string, enum: [WORKER, ADMIN] }
     TaskStatus: { type: string, enum: [CREATED, ASSIGNED, ACCEPTED, IN_PROGRESS, COMPLETED, CANCELLED] }
     Priority: { type: string, enum: [CRITICAL, HIGH, MEDIUM, STANDARD] }
+    PushEndpoint:
+      type: object
+      additionalProperties: false
+      required: [endpoint]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 2048 }
+    PushSubscription:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 2048 }
+        keys:
+          type: object
+          additionalProperties: false
+          required: [p256dh, auth]
+          properties:
+            p256dh: { type: string, description: Base64url несжатого публичного P-256 ключа. }
+            auth: { type: string, description: Base64url секрета длиной 16 байт. }
+    PushReceipt:
+      type: object
+      additionalProperties: false
+      required: [id, state]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        state: { type: string, enum: [PENDING, SENT, FAILED, CANCELLED] }
     ProblemType:
       type: string
       enum: [WET_FLOOR, HEAVY_DIRT, MISSING_SUPPLIES, FULL_BIN, NORMAL_DIRT, OTHER, UNSPECIFIED]
@@ -963,6 +1091,7 @@ components:
       additionalProperties: false
       required: [login, password, name, role, building_id]
       properties:
+        active: { type: boolean, default: true }
         login: { $ref: '#/components/schemas/Login' }
         password: { $ref: '#/components/schemas/Password' }
         name: { $ref: '#/components/schemas/Name' }
@@ -970,7 +1099,7 @@ components:
         building_id: { $ref: '#/components/schemas/OptionalUuid' }
       if: { properties: { role: { const: WORKER } }, required: [role] }
       then: { properties: { building_id: { $ref: '#/components/schemas/Uuid' } } }
-      else: { properties: { building_id: { type: 'null' } } }
+      # ADMIN may be scoped to one building or have global access with null.
     UpdateUserInput:
       type: object
       additionalProperties: false
@@ -982,7 +1111,7 @@ components:
         active: { type: boolean }
       if: { properties: { role: { const: WORKER } }, required: [role] }
       then: { properties: { building_id: { $ref: '#/components/schemas/Uuid' } } }
-      else: { properties: { building_id: { type: 'null' } } }
+      # ADMIN may be scoped to one building or have global access with null.
 
     Shift:
       type: object
@@ -1067,7 +1196,7 @@ components:
     WorkerAssignment:
       type: object
       additionalProperties: false
-      required: [assignment_id, task_id, task_number, task_status, task_version, location, problem_type, priority, comment, respond_by, attention_reasons]
+      required: [assignment_id, task_id, task_number, task_status, task_version, location, problem_type, problem_types, priority, comment, respond_by, attention_reasons]
       properties:
         assignment_id: { $ref: '#/components/schemas/Uuid' }
         task_id: { $ref: '#/components/schemas/Uuid' }
@@ -1076,9 +1205,15 @@ components:
         task_version: { $ref: '#/components/schemas/Version' }
         location: { $ref: '#/components/schemas/LocationAddress' }
         problem_type: { $ref: '#/components/schemas/ProblemType' }
+        problem_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ProblemType' }
         priority: { $ref: '#/components/schemas/Priority' }
         comment:
-          anyOf: [{ $ref: '#/components/schemas/Comment' }, { type: 'null' }]
+          type: [string, 'null']
+          description: Все непустые комментарии обращений по порядку поступления.
         respond_by: { $ref: '#/components/schemas/Timestamp' }
         attention_reasons:
           type: array
@@ -1092,6 +1227,42 @@ components:
         assignment:
           anyOf: [{ $ref: '#/components/schemas/WorkerAssignment' }, { type: 'null' }]
         server_time: { $ref: '#/components/schemas/Timestamp' }
+    AvailableTasksResponse:
+      type: object
+      additionalProperties: false
+      required: [tasks, server_time]
+      properties:
+        tasks:
+          type: array
+          items: { $ref: '#/components/schemas/AvailableTask' }
+        server_time: { $ref: '#/components/schemas/Timestamp' }
+    AvailableTask:
+      type: object
+      additionalProperties: false
+      required: [task_id, task_number, task_status, location, problem_type, problem_types, priority, comment, created_at]
+      properties:
+        task_id: { $ref: '#/components/schemas/Uuid' }
+        task_number: { type: integer, minimum: 1 }
+        task_status: { $ref: '#/components/schemas/TaskStatus' }
+        location:
+          type: object
+          additionalProperties: false
+          required: [id, building_id, building_name, floor, room]
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+            building_id: { $ref: '#/components/schemas/Uuid' }
+            building_name: { type: string }
+            floor: { type: string }
+            room: { type: string }
+        problem_type: { $ref: '#/components/schemas/ProblemType' }
+        problem_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ProblemType' }
+        priority: { $ref: '#/components/schemas/Priority' }
+        comment: { type: [string, 'null'], description: Непустые комментарии всех обращений по задаче в порядке поступления. }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
     WorkerAction:
       type: object
       additionalProperties: false
@@ -1099,9 +1270,11 @@ components:
       properties:
         action: { type: string, enum: [ACCEPT, DECLINE, START, COMPLETE, REPORT_ISSUE] }
         reason: { $ref: '#/components/schemas/Reason' }
-      if: { properties: { action: { enum: [DECLINE, REPORT_ISSUE] } }, required: [action] }
-      then: { required: [reason] }
-      else: { not: { required: [reason] } }
+      allOf:
+        - if: { properties: { action: { const: REPORT_ISSUE } } }
+          then: { required: [reason] }
+        - if: { properties: { action: { enum: [ACCEPT, START, COMPLETE] } } }
+          then: { not: { required: [reason] } }
     WorkerActionResult:
       type: object
       additionalProperties: false
@@ -1119,7 +1292,7 @@ components:
         counts:
           type: object
           additionalProperties: false
-          required: [total, new, working, completed, active, overdue]
+          required: [total, new, working, completed, active, overdue, attention]
           properties:
             total: { $ref: '#/components/schemas/Count' }
             new: { $ref: '#/components/schemas/Count' }
@@ -1127,6 +1300,7 @@ components:
             completed: { $ref: '#/components/schemas/Count' }
             active: { $ref: '#/components/schemas/Count' }
             overdue: { $ref: '#/components/schemas/Count' }
+            attention: { $ref: '#/components/schemas/Count' }
         items:
           type: array
           items: { $ref: '#/components/schemas/DashboardTask' }
@@ -1173,10 +1347,12 @@ components:
         statistics:
           type: object
           additionalProperties: false
-          required: [total, completed, days, problems]
+          required: [total, completed, active, reports, days, problems]
           properties:
             total: { $ref: '#/components/schemas/Count' }
             completed: { $ref: '#/components/schemas/Count' }
+            active: { $ref: '#/components/schemas/Count' }
+            reports: { $ref: '#/components/schemas/Count' }
             days:
               type: array
               items:
@@ -1198,63 +1374,67 @@ components:
     DashboardTask:
       type: object
       additionalProperties: false
-      required: [number, building, floor, room, problem_type, priority, status, created_at, comment, report_count, worker_name]
+      required: [id, number, building, floor, room, problem_type, problem_types, priority, status, created_at, comment, report_count, worker_name]
       properties:
+        id: { $ref: '#/components/schemas/Uuid' }
         number: { type: integer, minimum: 1 }
         building: { type: string }
         floor: { type: string }
         room: { type: string }
         problem_type: { $ref: '#/components/schemas/ProblemType' }
+        problem_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ProblemType' }
         priority: { $ref: '#/components/schemas/Priority' }
         status: { $ref: '#/components/schemas/TaskStatus' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
-        comment: { anyOf: [{ $ref: '#/components/schemas/Comment' }, { type: 'null' }] }
+        comment: { type: [string, 'null'], description: Все непустые комментарии обращений по порядку поступления. }
         report_count: { $ref: '#/components/schemas/Count' }
         worker_name: { type: [string, 'null'] }
+        attention_reasons:
+          type: array
+          items: { $ref: '#/components/schemas/AttentionReason' }
     Task:
       type: object
       additionalProperties: false
-      required: [id, number, version, status, location, problem_type, priority, report_count, assignment, cycle, retry_from, attention_reasons, created_at, first_accepted_at, first_started_at, completed_at, cancelled_at, reaction_minutes, reaction_deadline, overdue_at]
+      required: [id, building_id, version, assignment_id, number, building, floor, room, problem_type, problem_types, priority, status, created_at, comment, report_count, worker_name]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
         number: { type: integer, minimum: 1 }
-        version: { $ref: '#/components/schemas/Version' }
-        status: { $ref: '#/components/schemas/TaskStatus' }
-        location: { $ref: '#/components/schemas/LocationAddress' }
+        building: { type: string }
+        floor: { type: string }
+        room: { type: string }
         problem_type: { $ref: '#/components/schemas/ProblemType' }
+        problem_types:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ProblemType' }
         priority: { $ref: '#/components/schemas/Priority' }
-        report_count: { type: integer, minimum: 1 }
-        assignment:
-          anyOf: [{ $ref: '#/components/schemas/Assignment' }, { type: 'null' }]
-        cycle: { type: integer, minimum: 1 }
-        retry_from: { $ref: '#/components/schemas/OptionalTimestamp' }
+        status: { $ref: '#/components/schemas/TaskStatus' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        comment: { type: [string, 'null'], description: Все непустые комментарии обращений по порядку поступления. }
+        report_count: { $ref: '#/components/schemas/Count' }
+        worker_name: { type: [string, 'null'] }
         attention_reasons:
           type: array
-          uniqueItems: true
           items: { $ref: '#/components/schemas/AttentionReason' }
-        created_at: { $ref: '#/components/schemas/Timestamp' }
-        first_accepted_at: { $ref: '#/components/schemas/OptionalTimestamp' }
-        first_started_at: { $ref: '#/components/schemas/OptionalTimestamp' }
-        completed_at: { $ref: '#/components/schemas/OptionalTimestamp' }
-        cancelled_at: { $ref: '#/components/schemas/OptionalTimestamp' }
-        reaction_minutes: { type: integer, minimum: 1 }
-        reaction_deadline: { $ref: '#/components/schemas/Timestamp' }
-        overdue_at: { $ref: '#/components/schemas/OptionalTimestamp' }
+        building_id: { $ref: '#/components/schemas/Uuid' }
+        version: { $ref: '#/components/schemas/Version' }
+        assignment_id: { $ref: '#/components/schemas/OptionalUuid' }
     AdminTaskAction:
       type: object
       additionalProperties: false
       required: [action, expected_version]
       properties:
-        action: { type: string, enum: [ASSIGN, REASSIGN, REQUEUE, CANCEL, SET_PRIORITY] }
+        action: { type: string, enum: [REQUEUE, CANCEL, SET_PRIORITY] }
         expected_version: { $ref: '#/components/schemas/Version' }
-        worker_id: { $ref: '#/components/schemas/Uuid' }
         reason: { $ref: '#/components/schemas/Reason' }
         priority: { $ref: '#/components/schemas/Priority' }
       allOf:
-        - if: { properties: { action: { enum: [ASSIGN, REASSIGN] } }, required: [action] }
-          then: { required: [worker_id] }
-          else: { not: { required: [worker_id] } }
-        - if: { properties: { action: { enum: [REASSIGN, REQUEUE, CANCEL] } }, required: [action] }
+        - if: { properties: { action: { enum: [REQUEUE, CANCEL] } }, required: [action] }
           then: { required: [reason] }
           else: { not: { required: [reason] } }
         - if: { properties: { action: { const: SET_PRIORITY } }, required: [action] }
@@ -1274,26 +1454,17 @@ components:
     HistoryEntry:
       type: object
       additionalProperties: false
-      required: [id, kind, occurred_at, task_version, actor_type, actor_id, old_status, new_status, assignment_id, previous_assignment_id, reason]
+      required: [id, kind, occurred_at, task_version, actor_type, actor_name, old_status, new_status, reason]
       properties:
         id: { $ref: '#/components/schemas/Uuid' }
-        kind:
-          type: string
-          enum: [CREATED, REPORT_ADDED, ASSIGNED, REASSIGNED, ACCEPTED, REQUEUED, STARTED, COMPLETED, CANCELLED, OVERDUE, ATTENTION_RAISED, PRIORITY_CHANGED]
+        kind: { type: string, enum: [CREATED, REPORT_ADDED, ASSIGNED, REASSIGNED, ACCEPTED, REQUEUED, STARTED, COMPLETED, CANCELLED, OVERDUE, ATTENTION_RAISED, PRIORITY_CHANGED, MERGED, REPORTS_MERGED] }
         occurred_at: { $ref: '#/components/schemas/Timestamp' }
         task_version: { $ref: '#/components/schemas/Version' }
         actor_type: { type: string, enum: [PUBLIC, WORKER, ADMIN, SYSTEM] }
-        actor_id: { $ref: '#/components/schemas/OptionalUuid' }
-        old_status:
-          anyOf: [{ $ref: '#/components/schemas/TaskStatus' }, { type: 'null' }]
+        actor_name: { type: [string, 'null'] }
+        old_status: { type: [string, 'null'] }
         new_status: { $ref: '#/components/schemas/TaskStatus' }
-        assignment_id: { $ref: '#/components/schemas/OptionalUuid' }
-        previous_assignment_id: { $ref: '#/components/schemas/OptionalUuid' }
-        reason:
-          anyOf: [{ $ref: '#/components/schemas/Reason' }, { type: 'null' }]
-        old_priority: { $ref: '#/components/schemas/Priority' }
-        new_priority: { $ref: '#/components/schemas/Priority' }
-        report_id: { $ref: '#/components/schemas/Uuid' }
+        reason: { type: [string, 'null'] }
 
     Notification:
       type: object
@@ -1307,6 +1478,7 @@ components:
         assignment_id: { $ref: '#/components/schemas/OptionalUuid' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         read_at: { $ref: '#/components/schemas/OptionalTimestamp' }
+        reason: { $ref: '#/components/schemas/Reason' }
 
     Stats:
       type: object

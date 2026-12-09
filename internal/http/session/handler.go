@@ -114,7 +114,7 @@ func (h *Handler) RolePage(role string, page http.Handler) http.Handler {
 		session, err := h.service.Find(ctx, tokenFrom(r))
 		switch {
 		case errors.Is(err, sessionusecase.ErrSession):
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 		case err != nil:
 			http.Error(w, "Кабинет временно недоступен.", http.StatusServiceUnavailable)
 		case session.User.Role != role:

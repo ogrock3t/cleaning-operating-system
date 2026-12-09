@@ -40,27 +40,11 @@ func (r *Repository) DemoQueue(ctx context.Context, buildingID uuid.UUID, roomID
 	})
 }
 
-func (r *Repository) ExpiredDemoOffers(ctx context.Context, workerID uuid.UUID, roomIDs []uuid.UUID, at time.Time) ([]model.Assignment, error) {
-	rows, err := r.tx.Executor(ctx).Query(ctx, assignmentQuery+`
-		WHERE a.worker_id=$1 AND t.location_id=ANY($2::uuid[]) AND a.respond_by<=$3
-		AND a.closed_at IS NULL AND t.status='ASSIGNED' FOR UPDATE OF a,t`, workerID, roomIDs, at)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.Assignment, error) {
-		item, err := scanAssignment(row)
-		if err != nil {
-			return model.Assignment{}, err
-		}
-		return *item, nil
-	})
-}
-
 func (r *Repository) RequeueDemoTask(ctx context.Context, id uuid.UUID) (int64, int, error) {
 	var version int64
 	var cycle int
 	err := r.tx.Executor(ctx).QueryRow(ctx, `
-		UPDATE tasks SET status='CREATED',version=version+1,cycle=cycle+1,attention_reasons='{}'
+		UPDATE tasks SET status='CREATED',version=version+1,cycle=cycle+1,retry_from=NULL,attention_reasons='{}'
 		WHERE id=$1 RETURNING version,cycle`, id).Scan(&version, &cycle)
 	return version, cycle, err
 }

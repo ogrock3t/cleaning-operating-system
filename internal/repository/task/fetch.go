@@ -9,16 +9,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/ogrock3t/cleaning-operating-system/internal/domain/report"
 	"github.com/ogrock3t/cleaning-operating-system/internal/model"
 	"github.com/ogrock3t/cleaning-operating-system/internal/repository/sqlc"
 )
 
-func (r *Repository) FindActiveForUpdate(ctx context.Context, locationID uuid.UUID, problem report.ProblemType) (model.TaskRef, bool, error) {
-	row, err := sqlc.New(r.tx.Executor(ctx)).LockActiveTaskByLocationAndType(ctx, sqlc.LockActiveTaskByLocationAndTypeParams{
-		LocationID:  pgtype.UUID{Bytes: locationID, Valid: true},
-		ProblemType: string(problem),
-	})
+func (r *Repository) FindActiveForUpdate(ctx context.Context, locationID uuid.UUID) (model.TaskRef, bool, error) {
+	row, err := sqlc.New(r.tx.Executor(ctx)).LockActiveTaskByLocation(ctx, pgtype.UUID{Bytes: locationID, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.TaskRef{}, false, nil
 	}

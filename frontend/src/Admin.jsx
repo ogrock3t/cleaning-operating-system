@@ -1,15 +1,18 @@
 import {useEffect, useRef, useState} from "react";
 import {Buildings, problems, Search} from "./AdminFilters";
-import {AdminDirectory, AdminStatistics} from "./AdminOverview";
+import {AdminStatistics} from "./AdminOverview";
+import {AdminManage, allPages} from "./AdminManage";
+import {AdminTaskDetails} from "./AdminTaskDetails";
 import {Brand} from "./Brand";
+import {AdminPagination} from "./AdminPagination";
 import {request} from "./staffApi";
 import styles from "./admin.module.css";
 
 const sections = [
   ["tasks", "Заявки", "tasks"], ["staff", "Сотрудники", "staff"], ["rooms", "Помещения", "rooms"],
-  ["statistics", "Статистика", "statistics"], ["settings", "Настройки", "settings"],
+  ["buildings", "Корпуса", "rooms"], ["statistics", "Статистика", "statistics"], ["settings", "Настройки", "settings"],
 ];
-const tabs = [["all", "Все", "total"], ["active", "Активные", "active"], ["overdue", "Просроченные", "overdue"]];
+const tabs = [["all", "Все", "total"], ["active", "Активные", "active"], ["overdue", "Просроченные", "overdue"], ["attention", "Требуют решения", "attention"]];
 const states = {
   CREATED: ["Новая", "neutral"], ASSIGNED: ["Назначена", "blue"], ACCEPTED: ["Принята", "blue"],
   IN_PROGRESS: ["В работе", "amber"], COMPLETED: ["Завершена", "green"], CANCELLED: ["Отменена", "neutral"],
@@ -50,31 +53,8 @@ function address(task) {
   return `${task.building} · Этаж ${task.floor} · ${task.room}`;
 }
 
-function TaskDetails({task, close}) {
-  const dialog = useRef(null);
-  useEffect(() => { dialog.current.showModal(); }, []);
-
-  return <dialog ref={dialog} onClose={close} className={styles.dialog} aria-labelledby="task-details-title">
-    <div className={styles.detailHeading}>
-      <h2 id="task-details-title">Заявка №{task.number}</h2>
-      <button type="button" className={styles.iconButton} aria-label="Закрыть" onClick={() => dialog.current.close()}>×</button>
-    </div>
-    <div className={styles.detailBody}>
-      <Status value={task.status} />
-      <dl className={styles.details}>
-        <div><dt>Помещение</dt><dd>{address(task)}</dd></div>
-        <div><dt>Тип проблемы</dt><dd>{problems[task.problem_type] || task.problem_type}</dd></div>
-        <div><dt>Создана</dt><dd><time dateTime={task.created_at}>{stamp(task.created_at)}</time></dd></div>
-        <div><dt>Назначен</dt><dd>{task.worker_name || "—"}</dd></div>
-        {task.report_count > 1 && <div><dt>Обращений</dt><dd>{task.report_count}</dd></div>}
-      </dl>
-      <div className={styles.comment}><strong>Комментарий</strong><p>{task.comment || "—"}</p></div>
-    </div>
-  </dialog>;
-}
-
-function TaskTable({items, select, sort, toggleSort}) {
-  return <div className={styles.tableFrame}>
+function TaskTable({items, select, sort, toggleSort, refreshing}) {
+  return <div className={`${styles.tableFrame} ${styles.tasksFrame}`} style={{"--task-page-size": pageSize}} aria-busy={refreshing}>
     <table className={`${styles.table} ${styles.tasksTable}`} role="table" aria-label="Список заявок">
       <thead><tr>
         <th scope="col">№</th><th scope="col">Помещение</th><th scope="col">Тип проблемы</th>
@@ -88,18 +68,33 @@ function TaskTable({items, select, sort, toggleSort}) {
           <button type="button" onClick={() => select(task)} aria-label={`Открыть заявку №${task.number}`}>{task.number}</button>
         </td>
         <td className={styles.location}>{address(task)}</td>
-        <td className={styles.problem}>{problems[task.problem_type] || task.problem_type}</td>
-        <td className={styles.taskStatus}><Status value={task.status}/></td>
+        <td className={styles.problem}>{(task.problem_types || [task.problem_type]).map(type => problems[type] || type).join(", ")}</td>
+        <td className={styles.taskStatus}>
+          <div className={styles.taskBadges}>
+            <Status value={task.status}/>
+            {task.attention_reasons?.length > 0 && <span className={`${styles.pill} ${styles.amber}`}>Требует решения</span>}
+          </div>
+        </td>
         <td className={styles.assignee}>{task.worker_name || "—"}</td>
         <td className={styles.sent}><time dateTime={task.created_at}>{stamp(task.created_at, true)}</time></td>
-      </tr>)}</tbody>
+      </tr>)}
+      {Array.from({length: Math.max(0, pageSize - items.length)}, (_, index) => <tr key={`empty-${index}`} className={styles.placeholderRow} aria-hidden="true"><td colSpan={6}/></tr>)}
+      </tbody>
     </table>
   </div>;
 }
 
 export function Admin() {
   const [session, setSession] = useState(null);
-  const [section, setSection] = useState("tasks");
+  const [section, setSection] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem("cleanops.admin.section");
+      return [...sections.map(([key]) => key), "notifications"].includes(saved) ? saved : "tasks";
+    } catch {return "tasks";}
+  });
+  useEffect(() => {
+    try {sessionStorage.setItem("cleanops.admin.section", section);} catch {}
+  }, [section]);
   const [status, setStatus] = useState("all");
   const [period, setPeriod] = useState("all");
   const [location, setLocation] = useState("");
@@ -110,6 +105,8 @@ export function Admin() {
   const [dashboard, setDashboard] = useState(null);
   const [overview, setOverview] = useState(null);
   const [days, setDays] = useState(7);
+  const [statsBuilding, setStatsBuilding] = useState("");
+  const [statsBuildings, setStatsBuildings] = useState([]);
   const [inbox, setInbox] = useState(null);
   const [selected, setSelected] = useState(null);
   const [taskError, setTaskError] = useState("");
@@ -166,14 +163,21 @@ export function Admin() {
   }, [section, filters, offset, reload]);
 
   useEffect(() => {
+    if (section !== "statistics" || !session) return;
+    let live = true;
+    allPages("/admin/buildings").then(items => {if (live) setStatsBuildings(items);}).catch(err => {if (live) setOverviewError(err.message);});
+    return () => {live = false;};
+  }, [section, session?.user.id, reload]);
+
+  useEffect(() => {
     if (section === "settings" || section === "notifications") return;
     const controller = new AbortController();
     const refresh = async () => {
       if (document.visibilityState === "hidden") return;
       try {
-        const result = await request(`/admin/overview?days=${days}`, {signal: controller.signal});
+        const result = await request(`/admin/overview?days=${days}&building_id=${section === "statistics" ? statsBuilding : ""}`, {signal: controller.signal});
         if (controller.signal.aborted) return;
-        setOverview({days, ...result});
+        setOverview({days, statsBuilding: section === "statistics" ? statsBuilding : "", ...result});
         setOverviewError("");
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -189,7 +193,7 @@ export function Admin() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [days, section]);
+  }, [days, section, reload, statsBuilding]);
 
   function filter(set, value) {
     set(value);
@@ -210,7 +214,11 @@ export function Admin() {
     }
   }
 
-  const current = dashboard?.filters === filters ? dashboard : null;
+  const current = dashboard;
+  const refreshing = Boolean(current && current.filters !== filters);
+  const visibleOffset = current ? Number(new URLSearchParams(current.filters).get("offset") || 0) : offset;
+  const visiblePage = Math.floor(visibleOffset / pageSize) + 1;
+  const totalPages = Math.max(1, Math.ceil((current?.matched || 0) / pageSize));
   const title = sections.find(([key]) => key === section)?.[1] || "Уведомления";
   const error = accountError || (section === "tasks" ? taskError || overviewError
     : section === "notifications" ? taskError : section === "settings" ? "" : overviewError);
@@ -234,13 +242,14 @@ export function Admin() {
       </details>
     </aside>
 
-    <main className={styles.main}>
+    <main className={`${styles.main} ${section === "tasks" ? styles.tasksMain : ["rooms", "staff"].includes(section) ? styles.roomsMain : ""}`}>
       <header className={styles.header}>
         <h1>{title}</h1>
-        {section === "statistics" && <select aria-label="Период статистики" value={days}
+        {section === "statistics" && <div className={styles.actionRow}>
+          <Buildings items={statsBuildings} value={statsBuilding} onChange={setStatsBuilding}/><select aria-label="Период статистики" value={days}
           onChange={(event) => setDays(Number(event.target.value))}>
-          <option value={7}>Последние 7 дней</option><option value={30}>Последние 30 дней</option>
-        </select>}
+          <option value={1}>Сегодня</option><option value={7}>Последние 7 дней</option><option value={30}>Последние 30 дней</option>
+        </select></div>}
       </header>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {section === "tasks" && <>
@@ -262,33 +271,26 @@ export function Admin() {
           </select>
         </div>
         {current?.items.length ? <>
-          <TaskTable items={current.items} select={setSelected} sort={sort} toggleSort={() => filter(setSort, sort === "newest" ? "oldest" : "newest")} />
-          <div className={styles.pagination}>
-            <span>Показано {offset + 1}–{offset + current.items.length} из {current.matched}</span>
-            {(offset > 0 || current.next_offset !== null) && <div>
-              <button type="button" className={styles.iconButton} aria-label="Предыдущая страница" disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - pageSize))}>‹</button>
-              <span className={styles.page}>{Math.floor(offset / pageSize) + 1}</span>
-              <button type="button" className={styles.iconButton} aria-label="Следующая страница" disabled={current.next_offset === null}
-                onClick={() => setOffset(current.next_offset)}>›</button>
-            </div>}
-          </div>
+          <TaskTable items={current.items} refreshing={refreshing} select={setSelected} sort={sort} toggleSort={() => filter(setSort, sort === "newest" ? "oldest" : "newest")} />
+          <AdminPagination page={visiblePage} pages={totalPages} total={current.matched}
+            start={visibleOffset + 1} end={visibleOffset + current.items.length} label="заявок"
+            disabled={refreshing || offset !== visibleOffset}
+            onChange={page => setOffset((page - 1) * pageSize)}/>
         </> : !taskError && <p className={styles.empty} role="status">{current ? "По этим фильтрам заявок нет." : "Загружаем заявки…"}</p>}
       </>}
-      {(section === "staff" || section === "rooms") && (overview ? <AdminDirectory key={section} section={section} overview={overview} />
-        : !overviewError && <p className={styles.empty} role="status">Загружаем данные…</p>)}
-      {section === "statistics" && (overview?.days === days ? <AdminStatistics statistics={overview.statistics} />
+      {["staff", "rooms", "buildings", "settings"].includes(section) && session && <AdminManage key={section} section={section} session={session} saved={() => setReload(v => v + 1)}/>}
+      {section === "statistics" && (overview?.days === days && overview?.statsBuilding === statsBuilding ? <AdminStatistics statistics={overview.statistics} />
         : !overviewError && <p className={styles.empty} role="status">Загружаем статистику…</p>)}
       {section === "settings" && session && <section className={styles.card}>
         <h2>Учётная запись</h2><p>{session.user.name}</p>
         <button className={styles.button} type="button" onClick={() => mutate("/session", "DELETE")} disabled={pending}>Выйти из аккаунта</button>
       </section>}
       {section === "notifications" && (inbox?.length ? <ul className={styles.notifications}>{inbox.map((item) => <li key={item.id}>
-        <div><strong>{notices[item.type]} · №{item.task_number}</strong><br/><time dateTime={item.created_at}>{stamp(item.created_at)}</time></div>
+        <div><strong>{notices[item.type]} · №{item.task_number}</strong><br/>{item.reason && <><span>{item.reason}</span><br/></>}<time dateTime={item.created_at}>{stamp(item.created_at)}</time></div>
         {!item.read_at && <button type="button" className={styles.button} disabled={!session || pending}
           onClick={() => mutate(`/notifications/${item.id}/read`, "PUT")}>Отметить прочитанным</button>}
       </li>)}</ul> : !taskError && <p className={styles.empty}>{inbox ? "Уведомлений пока нет." : "Загружаем уведомления…"}</p>)}
     </main>
-    {selected && <TaskDetails task={selected} close={() => setSelected(null)} />}
+    {selected && session && <AdminTaskDetails selected={selected} session={session} close={() => setSelected(null)} saved={() => setReload(v => v + 1)} />}
   </div>;
 }

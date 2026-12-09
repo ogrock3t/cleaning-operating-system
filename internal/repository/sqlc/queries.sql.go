@@ -109,7 +109,7 @@ func (q *Queries) EnsureAdministrator(ctx context.Context, arg EnsureAdministrat
 const ensureDemoBuilding = `-- name: EnsureDemoBuilding :exec
 INSERT INTO buildings (id, name, time_zone)
 VALUES ($1, $2, 'Europe/Moscow')
-ON CONFLICT (id) DO NOTHING
+ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name
 `
 
 type EnsureDemoBuildingParams struct {
@@ -366,28 +366,23 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 	return err
 }
 
-const lockActiveTaskByLocationAndType = `-- name: LockActiveTaskByLocationAndType :one
+const lockActiveTaskByLocation = `-- name: LockActiveTaskByLocation :one
 SELECT id, status, version
 FROM tasks
-WHERE location_id = $1 AND problem_type = $2
+WHERE location_id = $1
   AND status IN ('CREATED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')
 FOR UPDATE
 `
 
-type LockActiveTaskByLocationAndTypeParams struct {
-	LocationID  pgtype.UUID
-	ProblemType string
-}
-
-type LockActiveTaskByLocationAndTypeRow struct {
+type LockActiveTaskByLocationRow struct {
 	ID      pgtype.UUID
 	Status  string
 	Version int64
 }
 
-func (q *Queries) LockActiveTaskByLocationAndType(ctx context.Context, arg LockActiveTaskByLocationAndTypeParams) (LockActiveTaskByLocationAndTypeRow, error) {
-	row := q.db.QueryRow(ctx, lockActiveTaskByLocationAndType, arg.LocationID, arg.ProblemType)
-	var i LockActiveTaskByLocationAndTypeRow
+func (q *Queries) LockActiveTaskByLocation(ctx context.Context, locationID pgtype.UUID) (LockActiveTaskByLocationRow, error) {
+	row := q.db.QueryRow(ctx, lockActiveTaskByLocation, locationID)
+	var i LockActiveTaskByLocationRow
 	err := row.Scan(&i.ID, &i.Status, &i.Version)
 	return i, err
 }

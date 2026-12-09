@@ -1,7 +1,7 @@
--- name: LockActiveTaskByLocationAndType :one
+-- name: LockActiveTaskByLocation :one
 SELECT id, status, version
 FROM tasks
-WHERE location_id = $1 AND problem_type = $2
+WHERE location_id = $1
   AND status IN ('CREATED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')
 FOR UPDATE;
 

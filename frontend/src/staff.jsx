@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {request} from "./staffApi";
 import {Admin} from "./Admin";
+import {PushSettings} from "./PushSettings";
 import {Brand} from "./Brand";
 import styles from "./staff.module.css";
 
@@ -12,12 +13,6 @@ const problemNames = {
   HEAVY_DIRT: "Сильное загрязнение",
 };
 const priorities = {CRITICAL: "Критический", HIGH: "Высокий", MEDIUM: "Средний", STANDARD: "Стандартный"};
-const assignmentStates = {
-  ASSIGNED: {label: "Ожидает принятия", action: "ACCEPT", button: "Принять задачу"},
-  ACCEPTED: {label: "Задача принята", action: "START", button: "Начать уборку"},
-  IN_PROGRESS: {label: "Уборка идёт", action: "COMPLETE", button: "Завершить уборку"},
-};
-
 function message(error) {
   return error.status ? error.message : "Не удалось связаться с сервисом. Проверьте подключение.";
 }
@@ -38,7 +33,10 @@ function Login() {
     setError("");
     try {
       const session = await request("/session", {method:"POST", data});
-      window.location.replace(session.user.role === "ADMIN" ? "/admin" : "/worker");
+      const next = new URLSearchParams(window.location.search).get("next");
+      let workerURL = "/worker";
+      if (next) {const target = new URL(next, window.location.origin); if (target.origin === window.location.origin && target.pathname === "/worker") workerURL = target.pathname + target.search;}
+      window.location.replace(session.user.role === "ADMIN" ? "/admin" : workerURL);
     } catch (problem) {
       setError(message(problem));
     } finally {
@@ -75,12 +73,13 @@ function useLiveCabinet() {
       requestInFlight.current = readController;
       const {signal} = readController;
       try {
-        const [session, shift, current, inbox] = await Promise.all([
+        const [session, shift, current, available] = await Promise.all([
           request("/session", {signal}), request("/worker/shift", {signal}),
-          request("/worker/assignments/current", {signal}), request("/notifications?limit=20", {signal}),
+          request("/worker/assignments/current", {signal}),
+          request("/worker/tasks/available", {signal}),
         ]);
         if (!signal.aborted) {
-          setData({session, shift, current, inbox, receivedAt: Date.now()});
+          setData({session, shift, current, available, receivedAt: Date.now()});
           setError("");
         }
       } catch (problem) {
@@ -142,86 +141,120 @@ function ShiftPanel({data, pending, perform}) {
   );
 }
 
-function DemoQueue({items}) {
-  if (!items?.length) return null;
-  return (
-    <section className={styles.inbox} aria-labelledby="demo-queue-heading">
-      <h2 id="demo-queue-heading">Демозадачи в очереди</h2>
-      <ul>{items.map((item) => <li key={item.number}>
-        <strong>№{item.number} · {item.room}</strong>
-        <span>{problemNames[item.problem_type] || item.problem_type}</span>
-      </li>)}</ul>
-    </section>
-  );
+function TaskCard({task, children}) {
+  return <div className={styles.assignment} id={`task-${task.task_id}`} tabIndex={-1}>
+    <div className={styles.taskHeading}>
+      <h3>Задача №{task.task_number}</h3>
+    </div>
+    <div className={styles.address}>
+      <strong>{task.location.room}</strong>
+      <span>{task.location.building_name} · этаж {task.location.floor}</span>
+    </div>
+    <dl className={styles.taskDetails}>
+      <div><dt>Проблема</dt><dd>{(task.problem_types || [task.problem_type]).map(type => problemNames[type] || type).join(", ")}</dd></div>
+      <div><dt>Приоритет</dt><dd>{priorities[task.priority]}</dd></div>
+      {task.comment && <div><dt>Комментарий</dt><dd>{task.comment}</dd></div>}
+    </dl>
+    {children}
+  </div>;
 }
 
 function AssignmentPanel({data, pending, perform}) {
-  const {current, shift, receivedAt} = data;
+  const {current, shift, available, receivedAt} = data;
   const assignment = current.assignment;
+  const onShift = shift.shift?.status === "ACTIVE";
+  const canClaim = onShift && shift.available && !assignment;
+  const offer = assignment?.task_status === "ASSIGNED";
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (assignment?.task_status !== "ASSIGNED") return;
+    if (!offer) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [assignment?.task_status]);
+  }, [offer]);
 
-  if (!assignment) {
-    return (
-      <section className={styles.assignment}>
-        <h2>Текущая задача</h2>
-        <p>{shift.available ? "Назначений пока нет" : shift.shift?.status === "ACTIVE"
-          ? "Чтобы получать задачи, отметьте доступность на смене." : "Выйдите на смену, чтобы получать задачи."}</p>
-      </section>
-    );
+  const tasks = (available?.tasks || []).filter((task) => task.task_id !== assignment?.task_id);
+  if (!assignment && tasks.length === 0) {
+    return <section className={styles.assignment}>
+      <h2>Текущая задача</h2>
+      <p>{!onShift ? "Выйдите на смену, чтобы получать задачи."
+        : !shift.available ? "Чтобы получать задачи, отметьте доступность на смене."
+        : "Назначений пока нет"}</p>
+    </section>;
   }
-  const state = assignmentStates[assignment.task_status];
-  const serverNow = Date.parse(current.server_time) + Math.max(0, now - receivedAt);
-  const seconds = Math.max(0, Math.ceil((Date.parse(assignment.respond_by) - serverNow) / 1000));
-  const expired = state.action === "ACCEPT" && seconds === 0;
-  const active = shift.shift?.status === "ACTIVE" && !assignment.attention_reasons.includes("SHIFT_ENDED_WITH_TASK");
-  return (
-    <section className={styles.assignment} aria-labelledby="assignment-heading">
-      <div className={styles.taskHeading}>
-        <h2 id="assignment-heading">Задача №{assignment.task_number}</h2>
-        <span>{state.label}</span>
-      </div>
-      <div className={styles.address}>
-        <strong>{assignment.location.room}</strong>
-        <span>{assignment.location.building_name} · этаж {assignment.location.floor}</span>
-      </div>
-      <dl className={styles.taskDetails}>
-        <div><dt>Проблема</dt><dd>{problemNames[assignment.problem_type]}</dd></div>
-        <div><dt>Приоритет</dt><dd>{priorities[assignment.priority]}</dd></div>
-        {assignment.comment && <div><dt>Комментарий</dt><dd>{assignment.comment}</dd></div>}
-      </dl>
-      {state.action === "ACCEPT" && <p className={styles.timer}>{expired ? "Время принятия истекло" : `Примите задачу за ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2,"0")}`}</p>}
-      {!active && <p>Смена завершена. Задача передана администратору.</p>}
-      {active && <button className={styles.primary} disabled={pending || expired}
-        onClick={() => perform(`/worker/assignments/${assignment.assignment_id}/actions`, "POST", {action:state.action},
-          state.action === "COMPLETE" ? "Уборка завершена." : "")}>{state.button}</button>}
-    </section>
-  );
+
+  return <>
+    {assignment && <section className={styles.myTask}>
+      <h2>Моя задача</h2>
+      <TaskCard task={assignment}>
+        <AssignmentActions assignment={assignment} onShift={onShift} serverTime={current.server_time}
+          elapsed={Math.max(0, now - receivedAt)} pending={pending} perform={perform} />
+      </TaskCard>
+    </section>}
+    {tasks.length > 0 && <section className={styles.queueSection}>
+      <h2>Активные задачи корпуса</h2>
+      {tasks.map((task) => <TaskCard key={task.task_id} task={task}>
+        <p>{({CREATED: "В очереди", ASSIGNED: "Назначена сотруднику", ACCEPTED: "Принята сотрудником", IN_PROGRESS: "В работе"})[task.task_status]}</p>
+        {canClaim && task.task_status === "CREATED" && <div className={styles.assignmentActions}>
+          <button type="button" className={styles.primary} disabled={pending}
+            onClick={() => perform(`/worker/tasks/${task.task_id}/claim`, "POST", {}, "Задача назначена вам.")}>
+            Принять задачу
+          </button>
+        </div>}
+      </TaskCard>)}
+    </section>}
+  </>;
 }
 
-function NotificationList({inbox, pending, perform}) {
-  const labels = {
-    ASSIGNMENT_OFFERED:"Новое назначение", TASK_OVERDUE:"Просроченная задача",
-    CANDIDATES_EXHAUSTED:"Нет доступных сотрудников", WORKER_ISSUE:"Проблема с выполнением",
-    SHIFT_ENDED_WITH_TASK:"Смена закончена с активной задачей",
-  };
-  return (
-    <section className={styles.inbox} aria-labelledby="notifications-heading">
-      <h2 id="notifications-heading">Уведомления</h2>
-      {!inbox.items.length ? <p>Уведомлений пока нет</p> : (
-        <ul>{inbox.items.map((item) => <li key={item.id}>
-          <div><strong>{labels[item.type]} · №{item.task_number}</strong>
-            <time dateTime={item.created_at}>{formatTime.format(new Date(item.created_at))}</time></div>
-          {!item.read_at && <button className={styles.secondary} disabled={pending}
-            onClick={() => perform(`/notifications/${item.id}/read`, "PUT")}>Отметить прочитанным</button>}
-        </li>)}</ul>
-      )}
-    </section>
-  );
+function AssignmentActions({assignment, onShift, serverTime, elapsed, pending, perform}) {
+  const [confirmation, setConfirmation] = useState(null);
+  const offer = assignment.task_status === "ASSIGNED";
+  const shiftEnded = !onShift || assignment.attention_reasons.includes("SHIFT_ENDED_WITH_TASK");
+  const reported = assignment.attention_reasons.includes("WORKER_ISSUE");
+  const remaining = Date.parse(assignment.respond_by) - Date.parse(serverTime) - elapsed;
+  const expired = offer && remaining <= 0;
+  if (shiftEnded && offer) return <p>Смена завершена. Предложение задачи больше недоступно.</p>;
+  if (expired) return <p role="status">Время принятия задачи истекло.</p>;
+
+  const path = `/worker/assignments/${assignment.assignment_id}/actions`;
+  return <>
+    {shiftEnded && <p role="status">Смена завершена. Вы можете выполнить задачу или вернуть её в очередь.</p>}
+    {reported && <p role="status">О проблеме сообщено администратору. Вы можете завершить задачу или отказаться от неё.</p>}
+    <div className={styles.assignmentActions}>
+      {offer ? <button type="button" className={styles.primary} disabled={pending}
+        onClick={() => perform(path, "POST", {action: "ACCEPT"})}>Принять задачу</button>
+      : <>
+        <button type="button" className={styles.primary} disabled={pending}
+          onClick={() => setConfirmation("COMPLETE")}>Выполнено</button>
+        <button type="button" className={styles.secondary} disabled={pending}
+          onClick={() => setConfirmation("DECLINE")}>Отказаться</button>
+      </>}
+    </div>
+    {confirmation && <TaskConfirmation key={`${assignment.assignment_id}-${confirmation}`} action={confirmation}
+      number={assignment.task_number} cancel={() => setConfirmation(null)} confirm={() => {
+        setConfirmation(null);
+        perform(path, "POST", {action: confirmation}, confirmation === "COMPLETE" ? "Уборка завершена." : "Задача возвращена в очередь.");
+      }}/ >}
+  </>;
+}
+
+function TaskConfirmation({action, number, cancel, confirm}) {
+  const dialog = useRef(null);
+  const complete = action === "COMPLETE";
+  useEffect(() => {
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return <dialog ref={dialog} className={styles.confirmDialog} aria-labelledby="task-confirm-title" aria-describedby="task-confirm-description"
+    onCancel={event => {event.preventDefault(); cancel();}} onClose={cancel}>
+    <h2 id="task-confirm-title">{complete ? "Завершить задачу?" : "Отказаться от задачи?"}</h2>
+    <p id="task-confirm-description">{complete ? `Задача №${number} будет отмечена как выполненная.`
+      : `Задача №${number} вернётся в очередь. Её сможете принять вы или другой сотрудник.`}</p>
+    <div className={styles.confirmActions}>
+      <button type="button" className={styles.secondary} autoFocus onClick={cancel}>Отмена</button>
+      <button type="button" className={styles.primary} onClick={confirm}>{complete ? "Да, выполнено" : "Да, отказаться"}</button>
+    </div>
+  </dialog>;
 }
 
 function Cabinet() {
@@ -230,6 +263,14 @@ function Cabinet() {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState("");
+
+  const targetTask = new URLSearchParams(window.location.search).get("task");
+  const focusedTask = useRef(null);
+  useEffect(() => {
+    if (!data || !targetTask || focusedTask.current === targetTask) return;
+    const node = document.getElementById(`task-${targetTask}`);
+    if (node) {node.scrollIntoView({block: "center"}); node.focus({preventScroll: true}); focusedTask.current = targetTask;}
+  }, [data, targetTask]);
 
   async function perform(path, method, dataInput, success = "") {
     if (running.current) return;
@@ -262,11 +303,11 @@ function Cabinet() {
       </div>
       <Status error>{problem || error}</Status>
       <Status>{notice}</Status>
+      {targetTask && data && data.current.assignment?.task_id !== targetTask && !(data.available?.tasks || []).some(task => task.task_id === targetTask) && <Status>Эта задача уже закрыта или недоступна. Ниже показана актуальная очередь вашего корпуса.</Status>}
       {data ? <>
         <ShiftPanel data={data.shift} pending={pending} perform={perform} />
+        <PushSettings session={data.session} />
         <AssignmentPanel data={data} pending={pending} perform={perform} />
-        <DemoQueue items={data.shift.demo_queue} />
-        <NotificationList inbox={data.inbox} pending={pending} perform={perform} />
       </> : !error && <Status>Загружаем смену и задачи…</Status>}
     </main>
   );

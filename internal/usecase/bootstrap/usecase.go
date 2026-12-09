@@ -19,7 +19,7 @@ func Run(ctx context.Context, repo Repository, transactions Transactions, hash f
 		return nil
 	}
 
-	var adminHash, demoHash string
+	var adminHash, demoHash, campusAdminHash string
 	if options.AdminLogin != "" {
 		result, err := hash(options.AdminPassword)
 		if err != nil {
@@ -34,6 +34,10 @@ func Run(ctx context.Context, repo Repository, transactions Transactions, hash f
 			return err
 		}
 		demoHash = result
+		campusAdminHash, err = hash(account.DemoAdminPassword)
+		if err != nil {
+			return err
+		}
 		zone, err := time.LoadLocation("Europe/Moscow")
 		if err != nil {
 			return fmt.Errorf("load demo time zone: %w", err)
@@ -50,7 +54,7 @@ func Run(ctx context.Context, repo Repository, transactions Transactions, hash f
 			}
 		}
 		if options.DemoData {
-			if err := repo.EnsureDemo(ctx, demoHash, options.DemoPassword == account.DemoCleanerPassword, start, end); err != nil {
+			if err := repo.EnsureDemo(ctx, demoHash, campusAdminHash, options.DemoPassword == account.DemoCleanerPassword, start, end); err != nil {
 				return err
 			}
 		}

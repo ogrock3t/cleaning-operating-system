@@ -34,5 +34,6 @@ go.work.sum
 /frontend/dist/
 
 # Editor/IDE
-# .idea/
+.idea/
 # .vscode/
+.DS_Store

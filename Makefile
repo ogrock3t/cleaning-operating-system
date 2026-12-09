@@ -1,4 +1,4 @@
-.PHONY: up down logs deps backend frontend generate generate-openapi generate-sqlc test
+.PHONY: up down logs deps backend frontend generate generate-openapi generate-sqlc test test-integration test-frontend test-acceptance
 
 ENV_FILE ?= .env
 compose = docker compose --env-file "$(ENV_FILE)"
@@ -37,6 +37,15 @@ generate-sqlc:
 
 test:
 	go test ./...
+
+test-acceptance:
+	./scripts/test-acceptance.sh
+
+test-frontend:
+	npm --prefix frontend test
+
+test-integration:
+	./scripts/test-integration.sh
 
 frontend:
 	npm --prefix frontend ci --no-audit --no-fund

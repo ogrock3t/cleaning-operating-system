@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/ogrock3t/cleaning-operating-system/internal/http/domainerror"
+	"github.com/ogrock3t/cleaning-operating-system/internal/http/session"
 	"github.com/ogrock3t/cleaning-operating-system/internal/model"
 	"github.com/ogrock3t/cleaning-operating-system/internal/usecase/dashboard"
 )
@@ -39,6 +40,13 @@ func Dashboard(usecase *dashboard.Usecase) http.HandlerFunc {
 			}
 			filter.BuildingID = &id
 		}
+		if scope := session.Current(r).User.BuildingID; scope != nil {
+			if filter.BuildingID != nil && *filter.BuildingID != *scope {
+				domainerror.Write(w, r, domainerror.Problem{Status: 403, Code: "FORBIDDEN", Message: "Доступен только ваш корпус."})
+				return
+			}
+			filter.BuildingID = scope
+		}
 		switch query.Get("sort") {
 		case "", "newest":
 		case "oldest":
@@ -70,7 +78,22 @@ func Overview(usecase *dashboard.Usecase) http.HandlerFunc {
 				return
 			}
 		}
-		result, err := usecase.Overview(r.Context(), days)
+
+		scope := session.Current(r).User.BuildingID
+		buildingID := scope
+		if raw := r.URL.Query().Get("building_id"); raw != "" {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				domainerror.Invalid(w, r, "Проверьте корпус.")
+				return
+			}
+			if scope != nil && *scope != id {
+				domainerror.Write(w, r, domainerror.Problem{Status: 403, Code: "FORBIDDEN", Message: "Доступен только ваш корпус."})
+				return
+			}
+			buildingID = &id
+		}
+		result, err := usecase.Overview(r.Context(), days, buildingID)
 		switch {
 		case errors.Is(err, dashboard.ErrFilter):
 			domainerror.Invalid(w, r, "Выберите период статистики.")

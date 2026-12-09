@@ -1,0 +1,15 @@
+{
+  "id": "/worker",
+  "name": "CleanOps — кабинет сотрудника",
+  "short_name": "CleanOps",
+  "lang": "ru",
+  "start_url": "/worker",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#187644",
+  "icons": [
+    {"src": "/assets/push-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/assets/push-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}
+  ]
+}

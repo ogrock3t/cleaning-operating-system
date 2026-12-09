@@ -84,21 +84,22 @@ func (r *Repository) ExpiredShifts(ctx context.Context, buildingID uuid.UUID, no
 }
 
 const assignmentQuery = `
-	SELECT a.id, t.id, t.number, t.status, t.version, l.id, b.id, b.name, l.floor, l.room,
-	       t.problem_type, t.priority, first_report.comment, a.respond_by, t.attention_reasons,
+	SELECT a.id, a.worker_id, t.id, t.number, t.status, t.version, l.id, b.id, b.name, l.floor, l.room,
+	       t.problem_type, task_problem_types(t.id,t.problem_type), t.priority, first_report.comment, a.respond_by, t.attention_reasons,
 	       a.shift_id, a.cycle, t.first_started_at, a.closed_at
 	FROM assignments a JOIN tasks t ON t.id=a.task_id
 	JOIN locations l ON l.id=t.location_id JOIN buildings b ON b.id=l.building_id
 	LEFT JOIN LATERAL (
-		SELECT comment FROM reports WHERE task_id=t.id ORDER BY created_at, id LIMIT 1
+		SELECT string_agg(comment, E'\n\n' ORDER BY created_at,id) AS comment
+		FROM reports WHERE task_id=t.id AND nullif(btrim(comment),'') IS NOT NULL
 	) first_report ON true
 `
 
 func scanAssignment(row pgx.Row) (*model.Assignment, error) {
 	var a model.Assignment
-	err := row.Scan(&a.ID, &a.TaskID, &a.Number, &a.Status, &a.Version,
+	err := row.Scan(&a.ID, &a.WorkerID, &a.TaskID, &a.Number, &a.Status, &a.Version,
 		&a.Location.ID, &a.Location.BuildingID, &a.Location.BuildingName, &a.Location.Floor, &a.Location.Room,
-		&a.Problem, &a.Priority, &a.Comment, &a.RespondBy, &a.AttentionReasons, &a.ShiftID, &a.Cycle, &a.FirstStartedAt, &a.ClosedAt)
+		&a.Problem, &a.Problems, &a.Priority, &a.Comment, &a.RespondBy, &a.AttentionReasons, &a.ShiftID, &a.Cycle, &a.FirstStartedAt, &a.ClosedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -111,6 +112,52 @@ func scanAssignment(row pgx.Row) (*model.Assignment, error) {
 func (r *Repository) CurrentAssignment(ctx context.Context, workerID uuid.UUID) (*model.Assignment, error) {
 	return scanAssignment(r.tx.Executor(ctx).QueryRow(ctx, assignmentQuery+
 		" WHERE a.worker_id=$1 AND a.closed_at IS NULL", workerID))
+}
+
+func (r *Repository) AvailableTasksForWorker(ctx context.Context, workerID, buildingID uuid.UUID) ([]model.AvailableTask, error) {
+	rows, err := r.tx.Executor(ctx).Query(ctx, `
+		SELECT t.id, t.number, l.id, b.id, b.name, l.floor, l.room,
+		       t.problem_type, task_problem_types(t.id,t.problem_type), t.priority, first_report.comment, t.created_at, t.status
+		FROM tasks t
+		JOIN locations l ON l.id = t.location_id
+		JOIN buildings b ON b.id = l.building_id
+		LEFT JOIN LATERAL (
+			SELECT string_agg(comment, E'\n\n' ORDER BY created_at,id) AS comment
+			FROM reports WHERE task_id=t.id AND nullif(btrim(comment),'') IS NOT NULL
+		) first_report ON true
+		WHERE t.building_id = $1 AND t.status IN ('CREATED','ASSIGNED','ACCEPTED','IN_PROGRESS')
+		ORDER BY CASE
+			WHEN t.priority='CRITICAL' THEN 1 WHEN t.priority='HIGH' THEN 2
+			WHEN t.priority='MEDIUM' THEN 3 ELSE 4 END,
+			t.created_at, t.id`, buildingID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.AvailableTask, error) {
+		var task model.AvailableTask
+		err := row.Scan(&task.ID, &task.Number, &task.Location.ID, &task.Location.BuildingID,
+			&task.Location.BuildingName, &task.Location.Floor, &task.Location.Room,
+			&task.Problem, &task.Problems, &task.Priority, &task.Comment, &task.CreatedAt, &task.Status)
+		return task, err
+	})
+}
+
+func (r *Repository) LockTaskForClaim(ctx context.Context, taskID, buildingID uuid.UUID) (*model.QueuedTask, error) {
+	var task model.QueuedTask
+	err := r.tx.Executor(ctx).QueryRow(ctx, `
+		SELECT t.id, t.cycle, t.retry_from,
+			(SELECT a.id FROM assignments a WHERE a.task_id=t.id ORDER BY a.assigned_at DESC, a.id DESC LIMIT 1),
+			EXISTS (SELECT 1 FROM assignments a WHERE a.task_id=t.id AND a.cycle=t.cycle AND a.close_reason IN ('DECLINED','TIMEOUT'))
+		FROM tasks t
+		WHERE t.id=$1 AND t.building_id=$2 AND t.status='CREATED'
+		FOR UPDATE OF t`, taskID, buildingID).Scan(&task.ID, &task.Cycle, &task.RetryFrom, &task.PriorAssignmentID, &task.HasFailedOffer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &task, nil
 }
 
 func (r *Repository) LockAssignment(ctx context.Context, id, workerID, buildingID uuid.UUID) (*model.Assignment, error) {
@@ -135,34 +182,42 @@ func (r *Repository) UpdateTask(ctx context.Context, id uuid.UUID, status string
 			first_accepted_at=CASE WHEN $2='ACCEPTED' THEN coalesce(first_accepted_at,$3) ELSE first_accepted_at END,
 			first_started_at=CASE WHEN $2='IN_PROGRESS' THEN coalesce(first_started_at,$3) ELSE first_started_at END,
 			completed_at=CASE WHEN $2='COMPLETED' THEN $3 ELSE completed_at END,
-			attention_reasons=CASE WHEN $2 IN ('COMPLETED','CREATED') THEN '{}' ELSE attention_reasons END
+			attention_reasons=CASE
+				WHEN $2='CREATED' AND retry_from IS NOT NULL THEN ARRAY['CANDIDATES_EXHAUSTED']
+				WHEN $2 IN ('COMPLETED','CREATED') THEN '{}' ELSE attention_reasons END
 		WHERE id=$1 RETURNING version`, id, status, at).Scan(&version)
 	return version, err
 }
 
-func (r *Repository) FlagShiftEnd(ctx context.Context, id uuid.UUID) (int64, error) {
+func (r *Repository) FlagAssignmentAttention(ctx context.Context, id uuid.UUID, cause string) (int64, error) {
 	var version int64
 	err := r.tx.Executor(ctx).QueryRow(ctx, `
-		UPDATE tasks SET version=version+1, attention_reasons=array_append(attention_reasons,'SHIFT_ENDED_WITH_TASK')
-		WHERE id=$1 RETURNING version`, id).Scan(&version)
+		UPDATE tasks SET version=version+1, attention_reasons=array_append(attention_reasons,$2::text)
+		WHERE id=$1 RETURNING version`, id, cause).Scan(&version)
 	return version, err
 }
 
-func (r *Repository) RecordTask(ctx context.Context, taskID, assignmentID uuid.UUID, from, to, kind string, version int64, actor *uuid.UUID, at time.Time) error {
+func (r *Repository) RecordTask(ctx context.Context, change model.TaskChange) error {
 	actorType := "SYSTEM"
-	if actor != nil {
+	if change.Actor != nil {
 		actorType = "WORKER"
 	}
 	_, err := r.tx.Executor(ctx).Exec(ctx, `
-		INSERT INTO task_events(task_id, assignment_id, old_status, new_status, kind, task_version, actor_type, actor_id, occurred_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, taskID, assignmentID, from, to, kind, version, actorType, actor, at)
+		INSERT INTO task_events(task_id, assignment_id, old_status, new_status, kind, task_version, actor_type, actor_id, reason, occurred_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, change.TaskID, change.AssignmentID, change.From, change.To, change.Kind,
+		change.Version, actorType, change.Actor, change.Reason, change.At)
 	return err
 }
 
 func (r *Repository) Notifications(ctx context.Context, userID uuid.UUID, unread bool, offset, limit int) (model.Inbox, error) {
 	rows, err := r.tx.Executor(ctx).Query(ctx, `
-		SELECT n.id, n.type, n.task_id, t.number, n.assignment_id, n.created_at, n.read_at
+		SELECT n.id, n.type, n.task_id, t.number, n.assignment_id, n.created_at, n.read_at, issue.reason
 		FROM notifications n JOIN tasks t ON t.id=n.task_id
+		LEFT JOIN LATERAL (
+			SELECT reason FROM task_events e WHERE n.type='WORKER_ISSUE'
+				AND e.task_id=n.task_id AND e.assignment_id=n.assignment_id AND e.kind='ATTENTION_RAISED' AND e.reason IS NOT NULL
+			ORDER BY sequence DESC LIMIT 1
+		) issue ON true
 		WHERE n.recipient_id=$1 AND (NOT $2::bool OR n.read_at IS NULL)
 		ORDER BY n.created_at DESC, n.id DESC LIMIT $3 OFFSET $4`, userID, unread, limit+1, offset)
 	if err != nil {
@@ -170,7 +225,7 @@ func (r *Repository) Notifications(ctx context.Context, userID uuid.UUID, unread
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (model.Notification, error) {
 		var n model.Notification
-		err := row.Scan(&n.ID, &n.Type, &n.TaskID, &n.TaskNumber, &n.AssignmentID, &n.CreatedAt, &n.ReadAt)
+		err := row.Scan(&n.ID, &n.Type, &n.TaskID, &n.TaskNumber, &n.AssignmentID, &n.CreatedAt, &n.ReadAt, &n.Reason)
 		return n, err
 	})
 	if err != nil {

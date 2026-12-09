@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 )
 
 type Config struct {
+	PushSubject      string
 	HTTPAddr         string
 	PublicURL        *url.URL
 	DatabaseURL      string
@@ -80,8 +82,20 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("CLEANOPS_DEMO_PASSWORD must contain 12 to 128 characters")
 	}
 
+	pushSubject := env("CLEANOPS_PUSH_SUBJECT", "mailto:admin@example.com")
+	subjectURL, subjectErr := url.Parse(pushSubject)
+	if subjectErr != nil || subjectURL.User != nil || (subjectURL.Scheme != "mailto" && subjectURL.Scheme != "https") {
+		return Config{}, fmt.Errorf("CLEANOPS_PUSH_SUBJECT must be a mailto contact or HTTPS URL")
+	}
+	if subjectURL.Scheme == "mailto" {
+		if _, err := mail.ParseAddress(subjectURL.Opaque); err != nil {
+			return Config{}, fmt.Errorf("CLEANOPS_PUSH_SUBJECT must contain a valid email address")
+		}
+	} else if subjectURL.Hostname() == "" {
+		return Config{}, fmt.Errorf("CLEANOPS_PUSH_SUBJECT must contain an HTTPS host")
+	}
 	return Config{
-		HTTPAddr: httpAddr, PublicURL: publicURL, DatabaseURL: databaseURL, KafkaBrokers: brokers,
+		HTTPAddr: httpAddr, PushSubject: pushSubject, PublicURL: publicURL, DatabaseURL: databaseURL, KafkaBrokers: brokers,
 		ReportsPerMinute: reportsPerMinute,
 		AdminLogin:       adminLogin, AdminPassword: adminPassword, LocalDemo: localDemo, DemoData: demoData, DemoPassword: demoPassword,
 	}, nil

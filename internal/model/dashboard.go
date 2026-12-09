@@ -25,20 +25,24 @@ type DashboardCounts struct {
 	Completed int `json:"completed"`
 	Active    int `json:"active"`
 	Overdue   int `json:"overdue"`
+	Attention int `json:"attention"`
 }
 
 type DashboardTask struct {
-	Number    int64     `json:"number"`
-	Building  string    `json:"building"`
-	Floor     string    `json:"floor"`
-	Room      string    `json:"room"`
-	Problem   string    `json:"problem_type"`
-	Priority  string    `json:"priority"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"created_at"`
-	Comment   *string   `json:"comment"`
-	Reports   int       `json:"report_count"`
-	Worker    *string   `json:"worker_name"`
+	ID               uuid.UUID `json:"id"`
+	AttentionReasons []string  `json:"attention_reasons,omitempty"`
+	Number           int64     `json:"number"`
+	Building         string    `json:"building"`
+	Floor            string    `json:"floor"`
+	Room             string    `json:"room"`
+	Problem          string    `json:"problem_type"`
+	Problems         []string  `json:"problem_types"`
+	Priority         string    `json:"priority"`
+	Status           string    `json:"status"`
+	CreatedAt        time.Time `json:"created_at"`
+	Comment          *string   `json:"comment"`
+	Reports          int       `json:"report_count"`
+	Worker           *string   `json:"worker_name"`
 }
 
 type Dashboard struct {
@@ -77,6 +81,8 @@ type RoomOverview struct {
 }
 
 type DashboardStatistics struct {
+	Reports   int            `json:"reports"`
+	Active    int            `json:"active"`
 	Total     int            `json:"total"`
 	Completed int            `json:"completed"`
 	Days      []DailyCount   `json:"days"`

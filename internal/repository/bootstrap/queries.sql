@@ -9,7 +9,8 @@ SELECT role, active FROM users WHERE login = $1;
 -- name: EnsureDemoBuilding :exec
 INSERT INTO buildings (id, name, time_zone)
 VALUES ($1, $2, 'Europe/Moscow')
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name
+WHERE buildings.name IN ('Демо-корпус А','Демо-корпус Б');
 
 -- name: EnsureDemoHours :exec
 INSERT INTO building_hours (building_id, weekday, opens_minute, closes_minute)

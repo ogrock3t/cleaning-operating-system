@@ -12,10 +12,12 @@ import (
 	"github.com/ogrock3t/cleaning-operating-system/internal/domain/demo"
 	"github.com/ogrock3t/cleaning-operating-system/internal/infra/postgres/transaction"
 	"github.com/ogrock3t/cleaning-operating-system/internal/repository/outbox"
+	pushusecase "github.com/ogrock3t/cleaning-operating-system/internal/usecase/push"
 	dispatch "github.com/ogrock3t/cleaning-operating-system/internal/usecase/worker"
 )
 
 type Jobs struct {
+	pushes             *pushusecase.Service
 	tx                 *transaction.Manager
 	outbox             *outbox.Repository
 	producer, consumer *kgo.Client
@@ -24,8 +26,8 @@ type Jobs struct {
 	logger             *slog.Logger
 }
 
-func New(tx *transaction.Manager, repo *outbox.Repository, producer, consumer *kgo.Client, service *dispatch.Service, refillDemo func(context.Context) error, logger *slog.Logger) *Jobs {
-	return &Jobs{tx: tx, outbox: repo, producer: producer, consumer: consumer, dispatch: service, refillDemo: refillDemo, logger: logger}
+func New(tx *transaction.Manager, repo *outbox.Repository, producer, consumer *kgo.Client, service *dispatch.Service, refillDemo func(context.Context) error, logger *slog.Logger, pushes *pushusecase.Service) *Jobs {
+	return &Jobs{tx: tx, outbox: repo, producer: producer, consumer: consumer, dispatch: service, refillDemo: refillDemo, logger: logger, pushes: pushes}
 }
 
 func (j *Jobs) Relay(ctx context.Context) {
@@ -98,15 +100,12 @@ func (j *Jobs) handle(ctx context.Context, record *kgo.Record) error {
 		j.logger.Warn("invalid dispatch event", "topic", record.Topic, "offset", record.Offset)
 		return nil
 	}
-	switch event.Type {
-	case "task.created", "task.requeued", "worker.available":
-		if event.ID == uuid.Nil || event.Data.BuildingID == uuid.Nil {
-			j.logger.Warn("dispatch event missing identifiers", "topic", record.Topic, "offset", record.Offset)
-			return nil
+	if j.pushes != nil {
+		if err := j.pushes.HandleEvent(ctx, record.Value); err != nil {
+			return err
 		}
-		run, cancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cancel()
-		return j.dispatch.DispatchEvent(run, event.ID, event.Data.BuildingID)
+	}
+	switch event.Type {
 	case "task.completed":
 		if j.refillDemo != nil && event.Data.BuildingID == demo.BuildingID() {
 			run, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -118,26 +117,31 @@ func (j *Jobs) handle(ctx context.Context, record *kgo.Record) error {
 }
 
 func (j *Jobs) Schedule(ctx context.Context) {
-	ticker := time.NewTicker(10 * time.Second)
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
+	var refill <-chan time.Time
+	if j.refillDemo != nil {
+		demoTicker := time.NewTicker(10 * time.Second)
+		defer demoTicker.Stop()
+		refill = demoTicker.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			if j.refillDemo != nil {
-				run, cancel := context.WithTimeout(ctx, 5*time.Second)
-				err := j.refillDemo(run)
-				cancel()
-				if err != nil && ctx.Err() == nil {
-					j.logger.Warn("demo refill failed", "error", err)
-				}
-			}
-			run, cancel := context.WithTimeout(ctx, 8*time.Second)
-			err := j.dispatch.Sweep(run)
+		case <-refill:
+			run, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := j.refillDemo(run)
 			cancel()
 			if err != nil && ctx.Err() == nil {
-				j.logger.Warn("queue sweep failed", "error", err)
+				j.logger.Warn("demo refill failed", "error", err)
+			}
+		case <-ticker.C:
+			run, cancel := context.WithTimeout(ctx, 8*time.Second)
+			err := j.dispatch.Maintain(run)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				j.logger.Warn("assignment maintenance failed", "error", err)
 			}
 		}
 	}

@@ -38,7 +38,7 @@ func New(repo Repository, outbox Outbox, buildings BuildingHours, tx Transaction
 }
 
 func (s *Service) isDemoCleaner(userID, buildingID uuid.UUID) bool {
-	return s.demoEnabled && userID == demo.CleanerID() && buildingID == demo.BuildingID()
+	return s.demoEnabled && demo.IsCleaner(userID, buildingID)
 }
 
 func (s *Service) now() time.Time { return s.clock().UTC().Truncate(time.Microsecond) }

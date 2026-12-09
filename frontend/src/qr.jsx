@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {CommentField} from "./CommentField";
+import {browserStorage, loadDraft, saveDraft, clearDraft, retryDelay, sendReport} from "./reportDraft.mjs";
 
 const requestError = "Не удалось отправить заявку. Попробуйте ещё раз.";
 
@@ -19,11 +20,15 @@ function RoomAddress({room, building, floor}) {
 }
 
 function ReportForm({form}) {
-  const [status, setStatus] = useState("ready");
-  const [feedback, setFeedback] = useState("");
+  const [restored] = useState(() => loadDraft(browserStorage(), form));
+  const [status, setStatus] = useState(restored?.pending ? "retry" : "ready");
+  const [feedback, setFeedback] = useState(restored ? "Данные восстановлены. " + (restored.pending ? "Результат прошлой отправки неизвестен. Нажмите «Повторить отправку» — дубль не появится." : "Можно отправить заявку.") : "");
   const [retryAfter, setRetryAfter] = useState(0);
-  const [fieldsLocked, setFieldsLocked] = useState(false);
-  const pendingRequest = useRef(null);
+  const [fieldsLocked, setFieldsLocked] = useState(Boolean(restored?.pending));
+  const pendingRequest = useRef(restored?.pending || null);
+  const requestKey = useRef(restored?.key || form.key);
+  const formElement = useRef(null);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const sending = useRef(false);
   const confirmation = useRef(null);
 
@@ -40,6 +45,30 @@ function ReportForm({form}) {
     return () => window.clearTimeout(timeout);
   }, [status, retryAfter]);
 
+  function persist() {
+    if (!formElement.current) return;
+    const elements = formElement.current.elements;
+    const saved = saveDraft(browserStorage(), form.action, {
+      problem: elements.problem_type.value,
+      comment: elements.comment.value,
+      key: requestKey.current,
+      pending: pendingRequest.current,
+    });
+    setStorageUnavailable(!saved);
+  }
+  useEffect(() => {
+    const save = () => persist();
+    const element = formElement.current;
+    element?.addEventListener("input", save);
+    element?.addEventListener("change", save);
+    window.addEventListener("pagehide", save);
+    return () => {
+      element?.removeEventListener("input", save);
+      element?.removeEventListener("change", save);
+      window.removeEventListener("pagehide", save);
+    };
+  }, []);
+
   async function submit(event) {
     event.preventDefault();
     if (sending.current || status === "waiting" || status === "blocked") return;
@@ -49,18 +78,16 @@ function ReportForm({form}) {
       pendingRequest.current = JSON.stringify(Object.fromEntries(entries.filter(([, value]) => value !== "")));
     }
 
+    persist();
     sending.current = true;
     setStatus("sending");
     setFieldsLocked(true);
     setFeedback("");
 
     try {
-      const response = await fetch(form.action, {
-        method: "POST",
-        headers: {"Content-Type": "application/json", "Idempotency-Key": form.key},
-        body: pendingRequest.current,
-      });
+      const response = await sendReport(form.action, requestKey.current, pendingRequest.current);
       if (response.status === 200 || response.status === 201) {
+        clearDraft(browserStorage(), form.action);
         setStatus("registered");
         return;
       }
@@ -71,6 +98,7 @@ function ReportForm({form}) {
         case 400:
         case 415:
           pendingRequest.current = null;
+          persist();
           setFieldsLocked(false);
           setStatus("retry");
           break;
@@ -79,7 +107,7 @@ function ReportForm({form}) {
           setStatus("blocked");
           break;
         case 429: {
-          const delay = Number(response.headers.get("Retry-After"));
+          const delay = retryDelay(response.headers.get("Retry-After"));
           setRetryAfter(delay);
           setStatus(delay > 0 ? "waiting" : "retry");
           break;
@@ -88,7 +116,7 @@ function ReportForm({form}) {
           setStatus("retry");
       }
     } catch {
-      setFeedback("Связь прервалась. Попробуйте отправить заявку ещё раз.");
+      setFeedback("Не удалось подтвердить отправку. Данные сохранены в форме. Нажмите «Повторить отправку» — дубль не появится.");
       setStatus("retry");
     } finally {
       sending.current = false;
@@ -112,20 +140,22 @@ function ReportForm({form}) {
   }[status] || "Отправить заявку";
 
   return (
-    <form method="post" action={form.action} onSubmit={submit}>
+    <form ref={formElement} method="post" action={form.action} onSubmit={submit} aria-busy={status === "sending"}>
       <h1>Сообщить о необходимости уборки</h1>
       <p className="intro">Мы передадим заявку в службу клининга</p>
       <RoomAddress room={form.room} building={form.building} floor={form.floor} />
       <fieldset className="fields" disabled={fieldsLocked}>
         <label htmlFor="problem">Тип проблемы <span>Необязательно</span></label>
-        <select id="problem" name="problem_type">
+        <select id="problem" name="problem_type" defaultValue={restored?.problem || ""}>
           <option value="">Не выбрано</option>
           {form.problems.map(({value, label}) => <option key={value} value={value}>{label}</option>)}
         </select>
-        <CommentField maxLength={form.maxComment} />
+        <CommentField maxLength={form.maxComment} defaultValue={restored?.comment || ""} />
       </fieldset>
       <button type="submit" disabled={disabled}>{label}</button>
-      <p className="feedback" role="status" aria-live="polite">{feedback}</p>
+      <p className="feedback" role="status" aria-live="polite">{feedback}{status === "waiting" ? ` Повторная отправка станет доступна через ${retryAfter} сек.` : ""}</p>
+      {storageUnavailable && <p className="feedback">Браузер не разрешает сохранить черновик. Не закрывайте эту вкладку до подтверждения отправки.</p>}
+      {status === "blocked" && <p className="feedback">Откройте действующий QR-код помещения. Если ошибка повторится, сообщите администратору.</p>}
     </form>
   );
 }

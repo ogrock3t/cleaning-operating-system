@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ogrock3t/cleaning-operating-system/internal/domain/report"
 	"github.com/ogrock3t/cleaning-operating-system/internal/model"
 )
 
@@ -21,8 +20,9 @@ type Reports interface {
 }
 
 type Tasks interface {
-	FindActiveForUpdate(context.Context, uuid.UUID, report.ProblemType) (model.TaskRef, bool, error)
+	FindActiveForUpdate(context.Context, uuid.UUID) (model.TaskRef, bool, error)
 	Create(context.Context, model.NewTask) (model.TaskRef, error)
+	ApplyReportPolicy(context.Context, uuid.UUID, model.NewTask) error
 	RecordReport(context.Context, model.TaskRef, uuid.UUID, time.Time, bool) error
 }
 

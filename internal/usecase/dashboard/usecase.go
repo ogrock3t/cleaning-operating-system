@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/ogrock3t/cleaning-operating-system/internal/domain/report"
 	"github.com/ogrock3t/cleaning-operating-system/internal/model"
 )
@@ -15,7 +16,7 @@ var ErrFilter = errors.New("invalid dashboard filter")
 
 type Repository interface {
 	Dashboard(context.Context, model.DashboardFilter) (model.Dashboard, error)
-	Overview(context.Context, time.Time, time.Time) (model.Overview, error)
+	Overview(context.Context, time.Time, time.Time, *uuid.UUID) (model.Overview, error)
 }
 
 type Usecase struct {
@@ -34,7 +35,7 @@ func New(repo Repository, now func() time.Time) (*Usecase, error) {
 
 func (u *Usecase) Execute(ctx context.Context, filter model.DashboardFilter, period string) (model.Dashboard, error) {
 	switch filter.Status {
-	case "all", "active", "overdue", "new", "working", "completed":
+	case "all", "active", "overdue", "new", "working", "completed", "attention":
 	default:
 		return model.Dashboard{}, ErrFilter
 	}
@@ -66,11 +67,11 @@ func (u *Usecase) Execute(ctx context.Context, filter model.DashboardFilter, per
 	return u.repo.Dashboard(ctx, filter)
 }
 
-func (u *Usecase) Overview(ctx context.Context, days int) (model.Overview, error) {
-	if days != 7 && days != 30 {
+func (u *Usecase) Overview(ctx context.Context, days int, buildingID *uuid.UUID) (model.Overview, error) {
+	if days != 1 && days != 7 && days != 30 {
 		return model.Overview{}, ErrFilter
 	}
 	now := u.now().In(u.campusZone)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, u.campusZone)
-	return u.repo.Overview(ctx, today.AddDate(0, 0, 1-days), today.AddDate(0, 0, 1))
+	return u.repo.Overview(ctx, today.AddDate(0, 0, 1-days), today.AddDate(0, 0, 1), buildingID)
 }

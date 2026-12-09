@@ -16,9 +16,7 @@ import (
 
 // Defines values for AdminTaskActionAction.
 const (
-	ASSIGN      AdminTaskActionAction = "ASSIGN"
 	CANCEL      AdminTaskActionAction = "CANCEL"
-	REASSIGN    AdminTaskActionAction = "REASSIGN"
 	REQUEUE     AdminTaskActionAction = "REQUEUE"
 	SETPRIORITY AdminTaskActionAction = "SET_PRIORITY"
 )
@@ -26,11 +24,7 @@ const (
 // Valid indicates whether the value is a known member of the AdminTaskActionAction enum.
 func (e AdminTaskActionAction) Valid() bool {
 	switch e {
-	case ASSIGN:
-		return true
 	case CANCEL:
-		return true
-	case REASSIGN:
 		return true
 	case REQUEUE:
 		return true
@@ -112,10 +106,12 @@ const (
 	HistoryEntryKindCANCELLED       HistoryEntryKind = "CANCELLED"
 	HistoryEntryKindCOMPLETED       HistoryEntryKind = "COMPLETED"
 	HistoryEntryKindCREATED         HistoryEntryKind = "CREATED"
+	HistoryEntryKindMERGED          HistoryEntryKind = "MERGED"
 	HistoryEntryKindOVERDUE         HistoryEntryKind = "OVERDUE"
 	HistoryEntryKindPRIORITYCHANGED HistoryEntryKind = "PRIORITY_CHANGED"
 	HistoryEntryKindREASSIGNED      HistoryEntryKind = "REASSIGNED"
 	HistoryEntryKindREPORTADDED     HistoryEntryKind = "REPORT_ADDED"
+	HistoryEntryKindREPORTSMERGED   HistoryEntryKind = "REPORTS_MERGED"
 	HistoryEntryKindREQUEUED        HistoryEntryKind = "REQUEUED"
 	HistoryEntryKindSTARTED         HistoryEntryKind = "STARTED"
 )
@@ -135,6 +131,8 @@ func (e HistoryEntryKind) Valid() bool {
 		return true
 	case HistoryEntryKindCREATED:
 		return true
+	case HistoryEntryKindMERGED:
+		return true
 	case HistoryEntryKindOVERDUE:
 		return true
 	case HistoryEntryKindPRIORITYCHANGED:
@@ -142,6 +140,8 @@ func (e HistoryEntryKind) Valid() bool {
 	case HistoryEntryKindREASSIGNED:
 		return true
 	case HistoryEntryKindREPORTADDED:
+		return true
+	case HistoryEntryKindREPORTSMERGED:
 		return true
 	case HistoryEntryKindREQUEUED:
 		return true
@@ -308,6 +308,30 @@ func (e ProblemType) Valid() bool {
 	}
 }
 
+// Defines values for PushReceiptState.
+const (
+	PushReceiptStateCANCELLED PushReceiptState = "CANCELLED"
+	PushReceiptStateFAILED    PushReceiptState = "FAILED"
+	PushReceiptStatePENDING   PushReceiptState = "PENDING"
+	PushReceiptStateSENT      PushReceiptState = "SENT"
+)
+
+// Valid indicates whether the value is a known member of the PushReceiptState enum.
+func (e PushReceiptState) Valid() bool {
+	switch e {
+	case PushReceiptStateCANCELLED:
+		return true
+	case PushReceiptStateFAILED:
+		return true
+	case PushReceiptStatePENDING:
+		return true
+	case PushReceiptStateSENT:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	RoleADMIN  Role = "ADMIN"
@@ -450,6 +474,7 @@ func (e WorkerAssignmentTaskStatus) Valid() bool {
 const (
 	GetAdminDashboardParamsStatusActive    GetAdminDashboardParamsStatus = "active"
 	GetAdminDashboardParamsStatusAll       GetAdminDashboardParamsStatus = "all"
+	GetAdminDashboardParamsStatusAttention GetAdminDashboardParamsStatus = "attention"
 	GetAdminDashboardParamsStatusCompleted GetAdminDashboardParamsStatus = "completed"
 	GetAdminDashboardParamsStatusNew       GetAdminDashboardParamsStatus = "new"
 	GetAdminDashboardParamsStatusOverdue   GetAdminDashboardParamsStatus = "overdue"
@@ -462,6 +487,8 @@ func (e GetAdminDashboardParamsStatus) Valid() bool {
 	case GetAdminDashboardParamsStatusActive:
 		return true
 	case GetAdminDashboardParamsStatusAll:
+		return true
+	case GetAdminDashboardParamsStatusAttention:
 		return true
 	case GetAdminDashboardParamsStatusCompleted:
 		return true
@@ -517,6 +544,7 @@ func (e GetAdminDashboardParamsSort) Valid() bool {
 
 // Defines values for GetAdminOverviewParamsDays.
 const (
+	N1  GetAdminOverviewParamsDays = 1
 	N30 GetAdminOverviewParamsDays = 30
 	N7  GetAdminOverviewParamsDays = 7
 )
@@ -524,6 +552,8 @@ const (
 // Valid indicates whether the value is a known member of the GetAdminOverviewParamsDays enum.
 func (e GetAdminOverviewParamsDays) Valid() bool {
 	switch e {
+	case N1:
+		return true
 	case N30:
 		return true
 	case N7:
@@ -537,6 +567,7 @@ func (e GetAdminOverviewParamsDays) Valid() bool {
 type AdminDashboard struct {
 	Counts struct {
 		Active    Count `json:"active"`
+		Attention Count `json:"attention"`
 		Completed Count `json:"completed"`
 		New       Count `json:"new"`
 		Overdue   Count `json:"overdue"`
@@ -569,6 +600,7 @@ type AdminOverview struct {
 		Tasks      Count  `json:"tasks"`
 	} `json:"staff"`
 	Statistics struct {
+		Active    Count `json:"active"`
 		Completed Count `json:"completed"`
 		Days      []struct {
 			Count Count              `json:"count"`
@@ -578,7 +610,8 @@ type AdminOverview struct {
 			Count Count       `json:"count"`
 			Type  ProblemType `json:"type"`
 		} `json:"problems"`
-		Total Count `json:"total"`
+		Reports Count `json:"reports"`
+		Total   Count `json:"total"`
 	} `json:"statistics"`
 }
 
@@ -588,7 +621,6 @@ type AdminTaskAction struct {
 	ExpectedVersion Version               `json:"expected_version"`
 	Priority        *Priority             `json:"priority,omitempty"`
 	Reason          *Reason               `json:"reason,omitempty"`
-	WorkerId        *Uuid                 `json:"worker_id,omitempty"`
 }
 
 // AdminTaskActionAction defines model for AdminTaskAction.Action.
@@ -616,6 +648,32 @@ type AttentionReason string
 type AvailabilityInput struct {
 	Available bool `json:"available"`
 	ShiftId   Uuid `json:"shift_id"`
+}
+
+// AvailableTask defines model for AvailableTask.
+type AvailableTask struct {
+	// Comment Непустые комментарии всех обращений по задаче в порядке поступления.
+	Comment   *string   `json:"comment"`
+	CreatedAt Timestamp `json:"created_at"`
+	Location  struct {
+		BuildingId   Uuid   `json:"building_id"`
+		BuildingName string `json:"building_name"`
+		Floor        string `json:"floor"`
+		Id           Uuid   `json:"id"`
+		Room         string `json:"room"`
+	} `json:"location"`
+	Priority     Priority      `json:"priority"`
+	ProblemType  ProblemType   `json:"problem_type"`
+	ProblemTypes []ProblemType `json:"problem_types"`
+	TaskId       Uuid          `json:"task_id"`
+	TaskNumber   int           `json:"task_number"`
+	TaskStatus   TaskStatus    `json:"task_status"`
+}
+
+// AvailableTasksResponse defines model for AvailableTasksResponse.
+type AvailableTasksResponse struct {
+	ServerTime Timestamp       `json:"server_time"`
+	Tasks      []AvailableTask `json:"tasks"`
 }
 
 // Building defines model for Building.
@@ -670,6 +728,7 @@ type CreateShiftInput struct {
 
 // CreateUserInput defines model for CreateUserInput.
 type CreateUserInput struct {
+	Active     *bool         `json:"active,omitempty"`
 	BuildingId *OptionalUuid `json:"building_id"`
 	Login      Login         `json:"login"`
 	Name       Name          `json:"name"`
@@ -685,35 +744,35 @@ type CurrentAssignment struct {
 
 // DashboardTask defines model for DashboardTask.
 type DashboardTask struct {
-	Building    string      `json:"building"`
-	Comment     *Comment    `json:"comment"`
-	CreatedAt   Timestamp   `json:"created_at"`
-	Floor       string      `json:"floor"`
-	Number      int         `json:"number"`
-	Priority    Priority    `json:"priority"`
-	ProblemType ProblemType `json:"problem_type"`
-	ReportCount Count       `json:"report_count"`
-	Room        string      `json:"room"`
-	Status      TaskStatus  `json:"status"`
-	WorkerName  *string     `json:"worker_name"`
+	AttentionReasons *[]AttentionReason `json:"attention_reasons,omitempty"`
+	Building         string             `json:"building"`
+
+	// Comment Все непустые комментарии обращений по порядку поступления.
+	Comment      *string       `json:"comment"`
+	CreatedAt    Timestamp     `json:"created_at"`
+	Floor        string        `json:"floor"`
+	Id           Uuid          `json:"id"`
+	Number       int           `json:"number"`
+	Priority     Priority      `json:"priority"`
+	ProblemType  ProblemType   `json:"problem_type"`
+	ProblemTypes []ProblemType `json:"problem_types"`
+	ReportCount  Count         `json:"report_count"`
+	Room         string        `json:"room"`
+	Status       TaskStatus    `json:"status"`
+	WorkerName   *string       `json:"worker_name"`
 }
 
 // HistoryEntry defines model for HistoryEntry.
 type HistoryEntry struct {
-	ActorId              *OptionalUuid         `json:"actor_id"`
-	ActorType            HistoryEntryActorType `json:"actor_type"`
-	AssignmentId         *OptionalUuid         `json:"assignment_id"`
-	Id                   Uuid                  `json:"id"`
-	Kind                 HistoryEntryKind      `json:"kind"`
-	NewPriority          *Priority             `json:"new_priority,omitempty"`
-	NewStatus            TaskStatus            `json:"new_status"`
-	OccurredAt           Timestamp             `json:"occurred_at"`
-	OldPriority          *Priority             `json:"old_priority,omitempty"`
-	OldStatus            *TaskStatus           `json:"old_status"`
-	PreviousAssignmentId *OptionalUuid         `json:"previous_assignment_id"`
-	Reason               *Reason               `json:"reason"`
-	ReportId             *Uuid                 `json:"report_id,omitempty"`
-	TaskVersion          Version               `json:"task_version"`
+	ActorName   *string               `json:"actor_name"`
+	ActorType   HistoryEntryActorType `json:"actor_type"`
+	Id          Uuid                  `json:"id"`
+	Kind        HistoryEntryKind      `json:"kind"`
+	NewStatus   TaskStatus            `json:"new_status"`
+	OccurredAt  Timestamp             `json:"occurred_at"`
+	OldStatus   *string               `json:"old_status"`
+	Reason      *string               `json:"reason"`
+	TaskVersion Version               `json:"task_version"`
 }
 
 // HistoryEntryActorType defines model for HistoryEntry.ActorType.
@@ -786,6 +845,7 @@ type Notification struct {
 	CreatedAt    Timestamp          `json:"created_at"`
 	Id           Uuid               `json:"id"`
 	ReadAt       *OptionalTimestamp `json:"read_at"`
+	Reason       *Reason            `json:"reason,omitempty"`
 	TaskId       Uuid               `json:"task_id"`
 	TaskNumber   int                `json:"task_number"`
 	Type         NotificationType   `json:"type"`
@@ -834,6 +894,32 @@ type ProblemCode string
 
 // ProblemType defines model for ProblemType.
 type ProblemType string
+
+// PushEndpoint defines model for PushEndpoint.
+type PushEndpoint struct {
+	Endpoint string `json:"endpoint"`
+}
+
+// PushReceipt defines model for PushReceipt.
+type PushReceipt struct {
+	Id    Uuid             `json:"id"`
+	State PushReceiptState `json:"state"`
+}
+
+// PushReceiptState defines model for PushReceipt.State.
+type PushReceiptState string
+
+// PushSubscription defines model for PushSubscription.
+type PushSubscription struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		// Auth Base64url секрета длиной 16 байт.
+		Auth string `json:"auth"`
+
+		// P256dh Base64url несжатого публичного P-256 ключа.
+		P256dh string `json:"p256dh"`
+	} `json:"keys"`
+}
 
 // Reason defines model for Reason.
 type Reason = string
@@ -940,26 +1026,25 @@ type Stats struct {
 
 // Task defines model for Task.
 type Task struct {
-	Assignment       *Assignment        `json:"assignment"`
-	AttentionReasons []AttentionReason  `json:"attention_reasons"`
-	CancelledAt      *OptionalTimestamp `json:"cancelled_at"`
-	CompletedAt      *OptionalTimestamp `json:"completed_at"`
-	CreatedAt        Timestamp          `json:"created_at"`
-	Cycle            int                `json:"cycle"`
-	FirstAcceptedAt  *OptionalTimestamp `json:"first_accepted_at"`
-	FirstStartedAt   *OptionalTimestamp `json:"first_started_at"`
-	Id               Uuid               `json:"id"`
-	Location         LocationAddress    `json:"location"`
-	Number           int                `json:"number"`
-	OverdueAt        *OptionalTimestamp `json:"overdue_at"`
-	Priority         Priority           `json:"priority"`
-	ProblemType      ProblemType        `json:"problem_type"`
-	ReactionDeadline Timestamp          `json:"reaction_deadline"`
-	ReactionMinutes  int                `json:"reaction_minutes"`
-	ReportCount      int                `json:"report_count"`
-	RetryFrom        *OptionalTimestamp `json:"retry_from"`
-	Status           TaskStatus         `json:"status"`
-	Version          Version            `json:"version"`
+	AssignmentId     *OptionalUuid      `json:"assignment_id"`
+	AttentionReasons *[]AttentionReason `json:"attention_reasons,omitempty"`
+	Building         string             `json:"building"`
+	BuildingId       Uuid               `json:"building_id"`
+
+	// Comment Все непустые комментарии обращений по порядку поступления.
+	Comment      *string       `json:"comment"`
+	CreatedAt    Timestamp     `json:"created_at"`
+	Floor        string        `json:"floor"`
+	Id           Uuid          `json:"id"`
+	Number       int           `json:"number"`
+	Priority     Priority      `json:"priority"`
+	ProblemType  ProblemType   `json:"problem_type"`
+	ProblemTypes []ProblemType `json:"problem_types"`
+	ReportCount  Count         `json:"report_count"`
+	Room         string        `json:"room"`
+	Status       TaskStatus    `json:"status"`
+	Version      Version       `json:"version"`
+	WorkerName   *string       `json:"worker_name"`
 }
 
 // TaskPage defines model for TaskPage.
@@ -1025,17 +1110,20 @@ type WorkerActionResult struct {
 
 // WorkerAssignment defines model for WorkerAssignment.
 type WorkerAssignment struct {
-	AssignmentId     Uuid                       `json:"assignment_id"`
-	AttentionReasons []AttentionReason          `json:"attention_reasons"`
-	Comment          *Comment                   `json:"comment"`
-	Location         LocationAddress            `json:"location"`
-	Priority         Priority                   `json:"priority"`
-	ProblemType      ProblemType                `json:"problem_type"`
-	RespondBy        Timestamp                  `json:"respond_by"`
-	TaskId           Uuid                       `json:"task_id"`
-	TaskNumber       int                        `json:"task_number"`
-	TaskStatus       WorkerAssignmentTaskStatus `json:"task_status"`
-	TaskVersion      Version                    `json:"task_version"`
+	AssignmentId     Uuid              `json:"assignment_id"`
+	AttentionReasons []AttentionReason `json:"attention_reasons"`
+
+	// Comment Все непустые комментарии обращений по порядку поступления.
+	Comment      *string                    `json:"comment"`
+	Location     LocationAddress            `json:"location"`
+	Priority     Priority                   `json:"priority"`
+	ProblemType  ProblemType                `json:"problem_type"`
+	ProblemTypes []ProblemType              `json:"problem_types"`
+	RespondBy    Timestamp                  `json:"respond_by"`
+	TaskId       Uuid                       `json:"task_id"`
+	TaskNumber   int                        `json:"task_number"`
+	TaskStatus   WorkerAssignmentTaskStatus `json:"task_status"`
+	TaskVersion  Version                    `json:"task_version"`
 }
 
 // WorkerAssignmentTaskStatus defines model for WorkerAssignment.TaskStatus.
@@ -1145,7 +1233,8 @@ type ListLocationsParams struct {
 // GetAdminOverviewParams defines parameters for GetAdminOverview.
 type GetAdminOverviewParams struct {
 	// Days Число календарных дней по Москве, включая текущий.
-	Days *GetAdminOverviewParamsDays `form:"days,omitempty" json:"days,omitempty"`
+	Days       *GetAdminOverviewParamsDays `form:"days,omitempty" json:"days,omitempty"`
+	BuildingId *BuildingFilter             `form:"building_id,omitempty" json:"building_id,omitempty"`
 }
 
 // GetAdminOverviewParamsDays defines parameters for GetAdminOverview.
@@ -1176,12 +1265,6 @@ type ListTasksParams struct {
 	Priority       *Priority       `form:"priority,omitempty" json:"priority,omitempty"`
 	Overdue        *bool           `form:"overdue,omitempty" json:"overdue,omitempty"`
 	NeedsAttention *bool           `form:"needs_attention,omitempty" json:"needs_attention,omitempty"`
-}
-
-// ListTaskCandidatesParams defines parameters for ListTaskCandidates.
-type ListTaskCandidatesParams struct {
-	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListTaskHistoryParams defines parameters for ListTaskHistory.
@@ -1267,6 +1350,15 @@ type ActOnWorkerAssignmentJSONRequestBody = WorkerAction
 // SetWorkerAvailabilityJSONRequestBody defines body for SetWorkerAvailability for application/json ContentType.
 type SetWorkerAvailabilityJSONRequestBody = AvailabilityInput
 
+// DeleteWorkerPushSubscriptionJSONRequestBody defines body for DeleteWorkerPushSubscription for application/json ContentType.
+type DeleteWorkerPushSubscriptionJSONRequestBody = PushEndpoint
+
+// SaveWorkerPushSubscriptionJSONRequestBody defines body for SaveWorkerPushSubscription for application/json ContentType.
+type SaveWorkerPushSubscriptionJSONRequestBody = PushSubscription
+
+// SendWorkerTestPushJSONRequestBody defines body for SendWorkerTestPush for application/json ContentType.
+type SendWorkerTestPushJSONRequestBody = PushEndpoint
+
 // ActOnWorkerShiftJSONRequestBody defines body for ActOnWorkerShift for application/json ContentType.
 type ActOnWorkerShiftJSONRequestBody = ShiftAction
 
@@ -1299,6 +1391,9 @@ type ServerInterface interface {
 	// RotateLocationQr Заменить QR
 	// (POST /api/v1/admin/locations/{locationId}/qr)
 	RotateLocationQr(w http.ResponseWriter, r *http.Request, locationId LocationId)
+	// GetLocationPrintableSign Получить табличку A4 с адресом помещения и действующим QR-кодом
+	// (GET /api/v1/admin/locations/{locationId}/sign)
+	GetLocationPrintableSign(w http.ResponseWriter, r *http.Request, locationId LocationId)
 	// GetAdminOverview Получить списки сотрудников, помещений и статистику
 	// (GET /api/v1/admin/overview)
 	GetAdminOverview(w http.ResponseWriter, r *http.Request, params GetAdminOverviewParams)
@@ -1323,12 +1418,9 @@ type ServerInterface interface {
 	// GetTask Получить карточку задачи
 	// (GET /api/v1/admin/tasks/{taskId})
 	GetTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
-	// ActOnTask Назначить, переназначить, вернуть в очередь, отменить или изменить приоритет
+	// ActOnTask Вернуть заявку в очередь, отменить или изменить приоритет
 	// (POST /api/v1/admin/tasks/{taskId}/actions)
 	ActOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
-	// ListTaskCandidates Получить доступных сотрудников корпуса для ручного назначения
-	// (GET /api/v1/admin/tasks/{taskId}/candidates)
-	ListTaskCandidates(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskCandidatesParams)
 	// ListTaskHistory Получить журнал задачи
 	// (GET /api/v1/admin/tasks/{taskId}/history)
 	ListTaskHistory(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskHistoryParams)
@@ -1374,12 +1466,33 @@ type ServerInterface interface {
 	// SetWorkerAvailability Изменить доступность на текущей смене
 	// (PUT /api/v1/worker/availability)
 	SetWorkerAvailability(w http.ResponseWriter, r *http.Request)
+	// GetWorkerPushConfig Получить открытый VAPID-ключ для подписки устройства
+	// (GET /api/v1/worker/push/config)
+	GetWorkerPushConfig(w http.ResponseWriter, r *http.Request)
+	// GetWorkerPushReceipt Проверить состояние своей доставки
+	// (GET /api/v1/worker/push/deliveries/{deliveryId})
+	GetWorkerPushReceipt(w http.ResponseWriter, r *http.Request, deliveryId Uuid)
+	// DeleteWorkerPushSubscription Отключить свою подписку на этом устройстве
+	// (DELETE /api/v1/worker/push/subscriptions)
+	DeleteWorkerPushSubscription(w http.ResponseWriter, r *http.Request)
+	// SaveWorkerPushSubscription Сохранить подписку текущего устройства и связать её с текущей сессией
+	// (PUT /api/v1/worker/push/subscriptions)
+	SaveWorkerPushSubscription(w http.ResponseWriter, r *http.Request)
+	// SendWorkerTestPush Поставить тестовый пуш своему устройству в очередь, не чаще раза в 30 секунд
+	// (POST /api/v1/worker/push/test)
+	SendWorkerTestPush(w http.ResponseWriter, r *http.Request)
 	// GetWorkerShift Получить текущую смену и доступность
 	// (GET /api/v1/worker/shift)
 	GetWorkerShift(w http.ResponseWriter, r *http.Request)
 	// ActOnWorkerShift Начать или завершить смену
 	// (POST /api/v1/worker/shift/actions)
 	ActOnWorkerShift(w http.ResponseWriter, r *http.Request)
+	// GetAvailableTasks Получить все активные задачи своего корпуса
+	// (GET /api/v1/worker/tasks/available)
+	GetAvailableTasks(w http.ResponseWriter, r *http.Request)
+	// ClaimTask Взять задачу из очереди вручную
+	// (POST /api/v1/worker/tasks/{taskId}/claim)
+	ClaimTask(w http.ResponseWriter, r *http.Request, taskId Uuid)
 	// OpenQrForm Открыть форму по QR
 	// (GET /q/{token})
 	OpenQrForm(w http.ResponseWriter, r *http.Request, token QrToken)
@@ -1443,6 +1556,12 @@ func (_ Unimplemented) RotateLocationQr(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetLocationPrintableSign Получить табличку A4 с адресом помещения и действующим QR-кодом
+// (GET /api/v1/admin/locations/{locationId}/sign)
+func (_ Unimplemented) GetLocationPrintableSign(w http.ResponseWriter, r *http.Request, locationId LocationId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetAdminOverview Получить списки сотрудников, помещений и статистику
 // (GET /api/v1/admin/overview)
 func (_ Unimplemented) GetAdminOverview(w http.ResponseWriter, r *http.Request, params GetAdminOverviewParams) {
@@ -1491,15 +1610,9 @@ func (_ Unimplemented) GetTask(w http.ResponseWriter, r *http.Request, taskId Ta
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ActOnTask Назначить, переназначить, вернуть в очередь, отменить или изменить приоритет
+// ActOnTask Вернуть заявку в очередь, отменить или изменить приоритет
 // (POST /api/v1/admin/tasks/{taskId}/actions)
 func (_ Unimplemented) ActOnTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// ListTaskCandidates Получить доступных сотрудников корпуса для ручного назначения
-// (GET /api/v1/admin/tasks/{taskId}/candidates)
-func (_ Unimplemented) ListTaskCandidates(w http.ResponseWriter, r *http.Request, taskId TaskId, params ListTaskCandidatesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1593,6 +1706,36 @@ func (_ Unimplemented) SetWorkerAvailability(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetWorkerPushConfig Получить открытый VAPID-ключ для подписки устройства
+// (GET /api/v1/worker/push/config)
+func (_ Unimplemented) GetWorkerPushConfig(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkerPushReceipt Проверить состояние своей доставки
+// (GET /api/v1/worker/push/deliveries/{deliveryId})
+func (_ Unimplemented) GetWorkerPushReceipt(w http.ResponseWriter, r *http.Request, deliveryId Uuid) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWorkerPushSubscription Отключить свою подписку на этом устройстве
+// (DELETE /api/v1/worker/push/subscriptions)
+func (_ Unimplemented) DeleteWorkerPushSubscription(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SaveWorkerPushSubscription Сохранить подписку текущего устройства и связать её с текущей сессией
+// (PUT /api/v1/worker/push/subscriptions)
+func (_ Unimplemented) SaveWorkerPushSubscription(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendWorkerTestPush Поставить тестовый пуш своему устройству в очередь, не чаще раза в 30 секунд
+// (POST /api/v1/worker/push/test)
+func (_ Unimplemented) SendWorkerTestPush(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetWorkerShift Получить текущую смену и доступность
 // (GET /api/v1/worker/shift)
 func (_ Unimplemented) GetWorkerShift(w http.ResponseWriter, r *http.Request) {
@@ -1602,6 +1745,18 @@ func (_ Unimplemented) GetWorkerShift(w http.ResponseWriter, r *http.Request) {
 // ActOnWorkerShift Начать или завершить смену
 // (POST /api/v1/worker/shift/actions)
 func (_ Unimplemented) ActOnWorkerShift(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetAvailableTasks Получить все активные задачи своего корпуса
+// (GET /api/v1/worker/tasks/available)
+func (_ Unimplemented) GetAvailableTasks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ClaimTask Взять задачу из очереди вручную
+// (POST /api/v1/worker/tasks/{taskId}/claim)
+func (_ Unimplemented) ClaimTask(w http.ResponseWriter, r *http.Request, taskId Uuid) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1968,6 +2123,32 @@ func (siw *ServerInterfaceWrapper) RotateLocationQr(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetLocationPrintableSign operation middleware
+func (siw *ServerInterfaceWrapper) GetLocationPrintableSign(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "locationId" -------------
+	var locationId LocationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "locationId", chi.URLParam(r, "locationId"), &locationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "locationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetLocationPrintableSign(w, r, locationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminOverview operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminOverview(w http.ResponseWriter, r *http.Request) {
 
@@ -1986,6 +2167,19 @@ func (siw *ServerInterfaceWrapper) GetAdminOverview(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "building_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "building_id", r.URL.Query(), &params.BuildingId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "building_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "building_id", Err: err})
 		}
 		return
 	}
@@ -2365,61 +2559,6 @@ func (siw *ServerInterfaceWrapper) ActOnTask(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ActOnTask(w, r, taskId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListTaskCandidates operation middleware
-func (siw *ServerInterfaceWrapper) ListTaskCandidates(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "taskId" -------------
-	var taskId TaskId
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskId", chi.URLParam(r, "taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListTaskCandidatesParams
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "offset" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListTaskCandidates(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2943,6 +3082,88 @@ func (siw *ServerInterfaceWrapper) SetWorkerAvailability(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// GetWorkerPushConfig operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkerPushConfig(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkerPushConfig(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkerPushReceipt operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkerPushReceipt(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "deliveryId" -------------
+	var deliveryId Uuid
+
+	err = runtime.BindStyledParameterWithOptions("simple", "deliveryId", chi.URLParam(r, "deliveryId"), &deliveryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "deliveryId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkerPushReceipt(w, r, deliveryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkerPushSubscription operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkerPushSubscription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkerPushSubscription(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveWorkerPushSubscription operation middleware
+func (siw *ServerInterfaceWrapper) SaveWorkerPushSubscription(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveWorkerPushSubscription(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendWorkerTestPush operation middleware
+func (siw *ServerInterfaceWrapper) SendWorkerTestPush(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendWorkerTestPush(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetWorkerShift operation middleware
 func (siw *ServerInterfaceWrapper) GetWorkerShift(w http.ResponseWriter, r *http.Request) {
 
@@ -2962,6 +3183,46 @@ func (siw *ServerInterfaceWrapper) ActOnWorkerShift(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ActOnWorkerShift(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAvailableTasks operation middleware
+func (siw *ServerInterfaceWrapper) GetAvailableTasks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAvailableTasks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ClaimTask operation middleware
+func (siw *ServerInterfaceWrapper) ClaimTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "taskId" -------------
+	var taskId Uuid
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", chi.URLParam(r, "taskId"), &taskId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ClaimTask(w, r, taskId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3138,7 +3399,28 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/api/v1/worker/assignments/current", wrapper.GetCurrentAssignment)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/worker/tasks/available", wrapper.GetAvailableTasks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/worker/tasks/{taskId}/claim", wrapper.ClaimTask)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/worker/assignments/{assignmentId}/actions", wrapper.ActOnWorkerAssignment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/worker/push/config", wrapper.GetWorkerPushConfig)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/worker/push/subscriptions", wrapper.DeleteWorkerPushSubscription)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/worker/push/subscriptions", wrapper.SaveWorkerPushSubscription)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/worker/push/test", wrapper.SendWorkerTestPush)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/worker/push/deliveries/{deliveryId}", wrapper.GetWorkerPushReceipt)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/notifications", wrapper.ListMyNotifications)
@@ -3169,6 +3451,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/locations/{locationId}/qr", wrapper.RotateLocationQr)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/api/v1/admin/locations/{locationId}/sign", wrapper.GetLocationPrintableSign)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/users", wrapper.ListUsers)
@@ -3211,9 +3496,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/admin/tasks/{taskId}/history", wrapper.ListTaskHistory)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/api/v1/admin/tasks/{taskId}/candidates", wrapper.ListTaskCandidates)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/admin/tasks/{taskId}/actions", wrapper.ActOnTask)

@@ -174,6 +174,19 @@
           "$ref": "#/$defs/WorkerAvailable"
         }
       }
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "task.priority_changed"
+        },
+        "entity_type": {
+          "const": "task"
+        },
+        "data": {
+          "$ref": "#/$defs/TaskPriorityChanged"
+        }
+      }
     }
   ],
   "$defs": {
@@ -329,13 +342,34 @@
           "$ref": "#/$defs/Uuid"
         },
         "assignment_id": {
-          "$ref": "#/$defs/Uuid"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "worker_id": {
-          "$ref": "#/$defs/Uuid"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "shift_id": {
-          "$ref": "#/$defs/Uuid"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "cycle": {
           "$ref": "#/$defs/Cycle"
@@ -530,6 +564,26 @@
             "AVAILABILITY_ENABLED",
             "ASSIGNMENT_RELEASED"
           ]
+        }
+      }
+    },
+    "TaskPriorityChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "building_id",
+        "old_priority",
+        "new_priority"
+      ],
+      "properties": {
+        "building_id": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "old_priority": {
+          "$ref": "#/$defs/Priority"
+        },
+        "new_priority": {
+          "$ref": "#/$defs/Priority"
         }
       }
     }

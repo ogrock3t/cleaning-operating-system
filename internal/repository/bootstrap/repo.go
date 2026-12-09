@@ -44,14 +44,14 @@ func (r *Repository) EnsureAdministrator(ctx context.Context, login, passwordHas
 	return nil
 }
 
-func (r *Repository) EnsureDemo(ctx context.Context, passwordHash string, cleanerOnly bool, startsAt, endsAt time.Time) error {
+func (r *Repository) EnsureDemo(ctx context.Context, passwordHash, adminPasswordHash string, cleanerOnly bool, startsAt, endsAt time.Time) error {
 	queries := sqlc.New(r.transactions.Executor(ctx))
 	buildings := []struct {
 		index      byte
 		name, room string
 	}{
-		{1, "Демо-корпус А", "А-101"},
-		{2, "Демо-корпус Б", "Б-101"},
+		{1, demo.Campuses()[0].Name, "А-101"},
+		{2, demo.Campuses()[1].Name, "Б-101"},
 	}
 	for _, building := range buildings {
 		if err := ensureDemoBuilding(ctx, queries, building.index, building.name, building.room); err != nil {
@@ -95,7 +95,7 @@ func (r *Repository) EnsureDemo(ctx context.Context, passwordHash string, cleane
 			return fmt.Errorf("plan demo shift: %w", err)
 		}
 	}
-	return nil
+	return r.ensureCampuses(ctx, queries, passwordHash, adminPasswordHash)
 }
 
 func (r *Repository) DemoQR(ctx context.Context) (string, error) {
@@ -138,14 +138,14 @@ func (r *Repository) DemoTaskSlot(ctx context.Context, room demo.Room) (string, 
 	var key uuid.UUID
 	err := r.transactions.Executor(ctx).QueryRow(ctx, `
 		SELECT q.token, coalesce((
-			SELECT t.id FROM tasks t WHERE t.location_id=q.location_id AND t.problem_type=$2
+			SELECT t.id FROM tasks t WHERE t.location_id=q.location_id
 			ORDER BY t.number DESC LIMIT 1
 		), q.location_id)
 		FROM qr_codes q WHERE q.location_id=$1 AND q.revoked_at IS NULL
 		AND NOT EXISTS (
-			SELECT 1 FROM tasks t WHERE t.location_id=q.location_id AND t.problem_type=$2
+			SELECT 1 FROM tasks t WHERE t.location_id=q.location_id
 			AND t.status IN ('CREATED','ASSIGNED','ACCEPTED','IN_PROGRESS')
-		)`, room.ID, room.Problem).Scan(&token, &key)
+		)`, room.ID).Scan(&token, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", uuid.Nil, nil
 	}
@@ -154,4 +154,41 @@ func (r *Repository) DemoTaskSlot(ctx context.Context, room demo.Room) (string, 
 
 func postgresID(id uuid.UUID) pgtype.UUID {
 	return pgtype.UUID{Bytes: id, Valid: true}
+}
+
+func (r *Repository) ensureCampuses(ctx context.Context, queries *sqlc.Queries, cleanerHash, adminHash string) error {
+	db := r.transactions.Executor(ctx)
+	for _, campus := range demo.Campuses() {
+		buildingID := demo.ID(1, campus.Index)
+		for _, room := range campus.Restrooms {
+			locationID := demo.ID(2, room.Index)
+			if err := queries.EnsureDemoLocation(ctx, sqlc.EnsureDemoLocationParams{ID: postgresID(locationID), BuildingID: postgresID(buildingID), Room: room.Name}); err != nil {
+				return fmt.Errorf("create campus restroom: %w", err)
+			}
+			// A rotated published token must stay revoked across demo restarts.
+			var published bool
+			if err := db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM qr_codes WHERE location_id=$1)", locationID).Scan(&published); err != nil {
+				return err
+			}
+			if published {
+				continue
+			}
+			if err := queries.EnsureDemoQR(ctx, sqlc.EnsureDemoQRParams{LocationID: postgresID(locationID), Token: room.Token}); err != nil {
+				return fmt.Errorf("create campus QR: %w", err)
+			}
+		}
+		for _, cleaner := range campus.Cleaners {
+			_, err := db.Exec(ctx, `INSERT INTO users(id,login,name,role,building_id,password_hash)
+    VALUES($1,$2,$3,'WORKER',$4,$5) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name WHERE users.name IN ('Сотрудник корпуса А','Сотрудник корпуса Б')`, demo.ID(3, cleaner.Index), cleaner.Login, cleaner.Name, buildingID, cleanerHash)
+			if err != nil {
+				return fmt.Errorf("create campus cleaner: %w", err)
+			}
+		}
+		_, err := db.Exec(ctx, `INSERT INTO users(id,login,name,role,building_id,password_hash)
+   VALUES($1,$2,$3,'ADMIN',$4,$5) ON CONFLICT(id) DO NOTHING`, demo.ID(4, campus.Index), campus.AdminLogin, "Администратор · "+campus.Name, buildingID, adminHash)
+		if err != nil {
+			return fmt.Errorf("create campus administrator: %w", err)
+		}
+	}
+	return nil
 }

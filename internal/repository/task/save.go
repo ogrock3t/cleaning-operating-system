@@ -41,3 +41,16 @@ func (r *Repository) RecordReport(ctx context.Context, task model.TaskRef, repor
 	}
 	return nil
 }
+
+// A new problem can raise urgency without invalidating the worker's current assignment.
+func (r *Repository) ApplyReportPolicy(ctx context.Context, id uuid.UUID, policy model.NewTask) error {
+	_, err := r.tx.Executor(ctx).Exec(ctx, `
+		UPDATE tasks SET
+			priority=CASE WHEN array_position(ARRAY['CRITICAL','HIGH','MEDIUM','STANDARD'], $2::text)
+				< array_position(ARRAY['CRITICAL','HIGH','MEDIUM','STANDARD'], priority) THEN $2 ELSE priority END,
+			reaction_minutes=least(reaction_minutes,$3),
+			overdue_at=CASE WHEN overdue_at IS NOT NULL THEN least(reaction_deadline,$4) ELSE NULL END,
+			reaction_deadline=least(reaction_deadline,$4)
+		WHERE id=$1`, id, policy.Priority, policy.ReactionMinutes, policy.ReactionDeadline)
+	return err
+}

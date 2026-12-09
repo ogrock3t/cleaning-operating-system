@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from "react";
 
-export function CommentField({maxLength}) {
+export function CommentField({maxLength, defaultValue = ""}) {
   const field = useRef(null);
   const [limitReached, setLimitReached] = useState(false);
 
@@ -74,6 +74,7 @@ export function CommentField({maxLength}) {
       <label htmlFor="comment">Комментарий <span>Необязательно</span></label>
       <textarea
         ref={field}
+        defaultValue={defaultValue}
         id="comment"
         name="comment"
         rows={2}

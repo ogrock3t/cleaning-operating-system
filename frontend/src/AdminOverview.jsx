@@ -150,11 +150,14 @@ function Chart({data, draw, className}) {
 }
 
 export function AdminStatistics({statistics}) {
-  const {total, completed, days, problems: types} = statistics;
+  const {total, completed, active, reports, days, problems: types} = statistics;
   return <>
+    <p className={styles.muted}>Заявки по дате создания за выбранный период. Отменённые и объединённые дубли исключены. Обращения считаются по дате отправки, включая обращения по отменённым заявкам.</p>
     <div className={styles.metrics}>
       <div className={styles.card}><span>Всего заявок</span><strong>{total}</strong></div>
-      <div className={styles.card}><span>Выполнено</span><strong>{completed}</strong></div>
+      <div className={styles.card}><span>Выполнено из них</span><strong>{completed}</strong></div>
+      <div className={styles.card}><span>Остаются активными</span><strong>{active}</strong></div>
+      <div className={styles.card}><span>Обращений</span><strong>{reports}</strong></div>
     </div>
     <div className={styles.charts}>
       <section className={styles.card}>
@@ -167,11 +170,12 @@ export function AdminStatistics({statistics}) {
       </section>
       <section className={styles.card}>
         <h2>По типам проблем</h2>
+        <p className={styles.muted}>Одна заявка может содержать несколько типов. Доля считается среди всех типов, каждый тип учитывается один раз на заявку.</p>
         {types.length > 0 ? <div className={styles.breakdown}>
           <Chart data={types} draw={paintRing} className={styles.ring} />
           <ul>{types.map(({type, count}, index) => <li key={type}>
             <span className={styles.swatch} data-color={index % chartColors.length} aria-hidden="true" />
-            <span>{problems[type] || type}</span><strong aria-label={`${count} заявок`}>{Math.round(count / total * 100)}%</strong>
+            <span>{problems[type] || type}</span><strong aria-label={`${count} заявок`}>{Math.round(count / Math.max(1, types.reduce((sum, item) => sum + item.count, 0)) * 100)}%</strong>
           </li>)}</ul>
         </div> : <p className={styles.muted}>За выбранный период заявок нет.</p>}
       </section>

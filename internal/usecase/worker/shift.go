@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +22,7 @@ func (s *Service) CurrentShift(ctx context.Context, user model.StaffUser) (model
 	demoCleaner := s.isDemoCleaner(user.ID, building)
 	result := model.WorkerShift{
 		BuildingID: building, Shift: shift, Available: shift != nil && shift.Available, ServerTime: now,
-		CanStart: shift != nil && shift.Status == "PLANNED" && !now.Before(shift.StartsAt),
+		CanStart: shift == nil || shift.Status != "ACTIVE",
 	}
 	if demoCleaner {
 		result.CanStart = shift == nil || shift.Status != "ACTIVE"
@@ -37,9 +38,6 @@ func (s *Service) ActOnShift(ctx context.Context, user model.StaffUser, id uuid.
 			return err
 		}
 		if action == "START" && id == uuid.Nil {
-			if !s.isDemoCleaner(user.ID, *user.BuildingID) {
-				return ErrShift
-			}
 			return s.startDemoShift(ctx, user, now)
 		}
 		shift, err := s.repo.Shift(ctx, id, user.ID, *user.BuildingID)
@@ -168,45 +166,48 @@ func (s *Service) endShift(ctx context.Context, shift model.Shift, at time.Time)
 		return err
 	}
 
-	retryDemo := s.isDemoCleaner(shift.UserID, shift.BuildingID) && demo.IsRoom(assignment.Location.ID)
+	if assignment.Status == "ASSIGNED" && assignment.RespondBy.Before(at) {
+		_, err := s.requeue(ctx, *assignment, assignment.RespondBy, "TIMEOUT", nil, nil, false)
+		return err
+	}
+	retryDemo := s.isDemoCleaner(shift.UserID, shift.BuildingID) && demo.IsRoom(assignment.Location.ID) && !slices.Contains(assignment.AttentionReasons, "WORKER_ISSUE")
 	if assignment.Status == "ASSIGNED" || retryDemo {
-		return s.requeue(ctx, *assignment, shift.UserID, at, "SHIFT_ENDED", retryDemo)
-	}
-	data := assignmentData(*assignment, shift.UserID)
-
-	version, err := s.repo.FlagShiftEnd(ctx, assignment.TaskID)
-	if err != nil {
+		_, err := s.requeue(ctx, *assignment, at, "SHIFT_ENDED", nil, nil, retryDemo)
 		return err
 	}
-	if err := s.repo.RecordTask(ctx, assignment.TaskID, assignment.ID, assignment.Status, assignment.Status, "ATTENTION_RAISED", version, nil, at); err != nil {
-		return err
-	}
-	if err := s.repo.NotifyShiftEnd(ctx, *assignment, at); err != nil {
-		return err
-	}
-	data["cause"] = "SHIFT_ENDED_WITH_TASK"
-	return s.publish(ctx, taskTopic, "task", "task.needs_attention", assignment.TaskID, version, at, data)
+	_, err = s.raiseAssignmentAttention(ctx, *assignment, "SHIFT_ENDED_WITH_TASK", nil, nil, at)
+	return err
 }
 
-func (s *Service) requeue(ctx context.Context, assignment model.Assignment, userID uuid.UUID, at time.Time, cause string, newCycle bool) error {
+func (s *Service) requeue(ctx context.Context, assignment model.Assignment, at time.Time, cause string, actor *uuid.UUID, reason *string, restartDemoCycle bool) (int64, error) {
 	if err := s.repo.CloseAssignment(ctx, assignment.ID, cause, at); err != nil {
-		return err
+		return 0, err
 	}
 	cycle := assignment.Cycle
 	var version int64
 	var err error
-	if newCycle {
+	if restartDemoCycle {
 		version, cycle, err = s.repo.RequeueDemoTask(ctx, assignment.TaskID)
 	} else {
 		version, err = s.repo.UpdateTask(ctx, assignment.TaskID, "CREATED", at)
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if err := s.repo.RecordTask(ctx, assignment.TaskID, assignment.ID, assignment.Status, "CREATED", "REQUEUED", version, nil, at); err != nil {
-		return err
+	if err := s.repo.RecordTask(ctx, model.TaskChange{
+		TaskID: assignment.TaskID, AssignmentID: &assignment.ID, From: assignment.Status, To: "CREATED",
+		Kind: "REQUEUED", Version: version, Actor: actor, Reason: reason, At: at,
+	}); err != nil {
+		return 0, err
 	}
-	data := assignmentData(assignment, userID)
+
+	// Если отказ сделан сотрудником вручную (DECLINED), не публикуем событие в Kafka
+	// Это предотвращает автоматическое переназначение и позволяет сотруднику самому выбрать задачу
+	if cause == "DECLINED" && actor != nil {
+		return version, nil
+	}
+
+	data := assignmentData(assignment)
 	data["cause"], data["cycle"] = cause, cycle
-	return s.publish(ctx, taskTopic, "task", "task.requeued", assignment.TaskID, version, at, data)
+	return version, s.publish(ctx, taskTopic, "task", "task.requeued", assignment.TaskID, version, at, data)
 }

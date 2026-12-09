@@ -16,6 +16,7 @@ type StaffUser struct {
 }
 
 type Session struct {
+	ID        uuid.UUID `json:"-"`
 	User      StaffUser `json:"user"`
 	CSRFToken string    `json:"csrf_token"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -57,6 +58,7 @@ type AssignmentLocation struct {
 }
 
 type Assignment struct {
+	WorkerID         uuid.UUID          `json:"-"`
 	ID               uuid.UUID          `json:"assignment_id"`
 	TaskID           uuid.UUID          `json:"task_id"`
 	Number           int64              `json:"task_number"`
@@ -64,6 +66,7 @@ type Assignment struct {
 	Version          int64              `json:"task_version"`
 	Location         AssignmentLocation `json:"location"`
 	Problem          string             `json:"problem_type"`
+	Problems         []string           `json:"problem_types"`
 	Priority         string             `json:"priority"`
 	Comment          *string            `json:"comment"`
 	RespondBy        time.Time          `json:"respond_by"`
@@ -80,7 +83,20 @@ type AssignmentResult struct {
 	Version int64     `json:"task_version"`
 }
 
+type AvailableTask struct {
+	Status    string             `json:"task_status"`
+	ID        uuid.UUID          `json:"task_id"`
+	Number    int64              `json:"task_number"`
+	Location  AssignmentLocation `json:"location"`
+	Problem   string             `json:"problem_type"`
+	Problems  []string           `json:"problem_types"`
+	Priority  string             `json:"priority"`
+	Comment   *string            `json:"comment"`
+	CreatedAt time.Time          `json:"created_at"`
+}
+
 type Notification struct {
+	Reason       *string    `json:"reason,omitempty"`
 	ID           uuid.UUID  `json:"id"`
 	Type         string     `json:"type"`
 	TaskID       uuid.UUID  `json:"task_id"`
@@ -91,8 +107,30 @@ type Notification struct {
 }
 
 type QueuedTask struct {
-	ID    uuid.UUID
-	Cycle int
+	ID                uuid.UUID
+	Cycle             int
+	PriorAssignmentID *uuid.UUID
+	HasFailedOffer    bool
+	RetryFrom         *time.Time
+}
+
+type OverdueTask struct {
+	ID       uuid.UUID
+	Status   string
+	Version  int64
+	Deadline time.Time
+}
+
+type TaskChange struct {
+	TaskID       uuid.UUID
+	AssignmentID *uuid.UUID
+	From         string
+	To           string
+	Kind         string
+	Version      int64
+	Actor        *uuid.UUID
+	Reason       *string
+	At           time.Time
 }
 
 type Inbox struct {

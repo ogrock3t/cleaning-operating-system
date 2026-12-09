@@ -47,10 +47,10 @@ func (r *Repository) Create(ctx context.Context, userID uuid.UUID, passwordHash 
 func (r *Repository) Find(ctx context.Context, hash [32]byte, at time.Time) (model.Session, bool, error) {
 	var session model.Session
 	err := r.tx.Executor(ctx).QueryRow(ctx, `
-		SELECT u.id, u.login, u.name, u.role, u.building_id, u.active, s.csrf_token, s.expires_at
+		SELECT s.id, u.id, u.login, u.name, u.role, u.building_id, u.active, s.csrf_token, s.expires_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > $2 AND u.active`, hash[:], at).
-		Scan(&session.User.ID, &session.User.Login, &session.User.Name, &session.User.Role,
+		Scan(&session.ID, &session.User.ID, &session.User.Login, &session.User.Name, &session.User.Role,
 			&session.User.BuildingID, &session.User.Active, &session.CSRFToken, &session.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Session{}, false, nil
